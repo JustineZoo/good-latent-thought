@@ -79,7 +79,7 @@ python -m dlm.train.train_llm_codec \
 
 ```bash
 python -m dlm.train.train_colar_codec_gen \
-  --codec-ckpt outputs/route_b_codec_s0/codec_best.pt \
+  --codec-ckpt outputs/route_b_codec_s0/codec_final.pt \
   --model-name meta-llama/Llama-3.2-1B-Instruct \
   --dataset gsm8k \
   --epochs 3 --batch-size 256 --micro-batch-size 4 --lr 1e-4 --seed 0 \
@@ -119,7 +119,7 @@ python -m dlm.train.train_llm_baseline --mode no_cot --epochs 3 --seed 0 --out-d
 python -m dlm.eval.eval_phase2_suite \
   --model-name meta-llama/Llama-3.2-1B-Instruct \
   --dataset gsm8k \
-  --run-dirs outputs/colar_ca_s0,outputs/colar_c4_s0
+  --run-dirs outputs/colar_ca_s0 outputs/colar_c4_s0
 
 python -m scripts.eval_m3_efficiency_ood \
   --colar-dirs outputs/colar_ca_s0 \
