@@ -130,7 +130,7 @@ python -m scripts.eval_m3_efficiency_ood \
 
 ## Summary of Verified Results
 
-All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), using `batch_size=256`, `lr=1e-4`:
+All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), using `batch_size=256`, `lr=1e-4` (`CODI`: `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`; `Route B` ProntoQA/ProsQA: `epochs=15`, `--max-n-latent-forward 64`):
 
 ### GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs, 3 Training Seeds `s0..s2`)
 
