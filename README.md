@@ -1,0 +1,155 @@
+# What Makes a Good Latent Thought for Reasoning?
+
+Research codebase studying continuous and discrete latent reasoning codecs, latent autoregressive generators, step-decodability probes, and prompt-shortcut diagnostics across GSM8K-Aug, OOD math (SVAMP, GSM-Hard, MultiArith), natural-language ProntoQA, ProsQA, and controlled synthetic reasoning benchmarks.
+
+## Key Ideas
+
+1. **Compute-Aware Chunk-Local Latent Codec (`dlm.models.llm_codec`, `dlm.train.train_llm_codec`)**
+   Separates CoT reasoning steps into arithmetic expressions vs. intermediate results (`--chunk-strategy compute_aware`), encoding each local chunk into continuous latent thoughts with exact whole-trace reconstruction gating (`--gate-threshold 0.95`).
+2. **Stage-2 Codec-Target CoLaR Generator (`dlm.models.codec_colar_gen`, `dlm.train.train_colar_codec_gen`)**
+   Freezes the validated Stage-1 chunk-local codec and trains a Llama-3.2-1B-Instruct LoRA generator (`q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj`) with continuous latent prediction + answer supervision (`Route B`).
+3. **Mechanistic & Decodability Diagnostics (`dlm.eval`, `scripts/`)**
+   - **Unified 4-Layer Step-Decodability Probe (`dlm.eval.colar_probe`, `dlm.eval.eval_phase2_suite`, `dlm.eval.eval_codi_probe`):** Measures Reconstruction Ceiling, Teacher-Forced (`TF`), Free-Running (`FR`), `StepFullDecod`, per-problem `ProbAllSteps`, and `ValidStep` across compressed CoLaR, Codec-Target CoLaR, and CODI (`dlm.models.codi`).
+   - **Prompt-Only Shortcut Audits (`scripts/audit_prontoqa_shortcut.py`, `scripts/audit_prosqa_shortcut.py`):** Verifies ProntoQA and ProsQA splits against majority-class, negation-cue, and surface entity-mention shortcuts.
+   - **Synthetic Concept-Reasoning Suite (`reproduce/`, `dlm.concept`, `dlm.generators`):** Controlled BBH Shuffled Objects, ProntoQA, Function Composition, and Graph Reachability diagnostics (AR, AR + Iterative Refinement, Uniform Masked Diffusion).
+
+## Repository Layout
+
+```text
+.
+├── configs/                 # Manifest and model configs for the synthetic Phase 0 suite
+├── dlm/
+│   ├── analysis/            # Scaling law fitting helpers
+│   ├── concept/             # Discrete VQ/FSQ & continuous concept autoencoders
+│   ├── data/                # GSM8K-Aug, OOD math, ProntoQA-NL, ProsQA, chunking, synthetic tasks
+│   ├── eval/                # Step-decodability probes, GSM8K scoring, KV/latency/suite evaluators
+│   ├── generators/          # Concept AR, iterative refinement, diffusion, token baselines
+│   ├── models/              # Backbone, Codec-Target CoLaR, CoLaR, CODI, Token-MTP, DiT/heads
+│   └── train/               # Stage-1 codec, Stage-2 CoLaR/CodecGen/CODI/Token-MTP/SFT trainers
+├── reproduce/               # Standalone Phase 0 synthetic benchmark evaluation & training wrappers
+├── scripts/                 # Shortcut audits, unified probes, OOD & efficiency eval, plotting
+└── tests/                   # Unit and integration tests
+```
+
+## Installation
+
+Python `>= 3.10` is required.
+
+```bash
+# Minimal install (data loaders, metrics, shortcut audits, CPU tests)
+pip install -e ".[dev]"
+
+# Synthetic PyTorch models & trainers
+pip install -e ".[train,dev]"
+
+# Full LLM codec / CoLaR / CODI / LoRA experiments (GPU recommended)
+pip install -e ".[train,llm,dev]"
+```
+
+Run tests locally (non-LLM tests work without `transformers`/`peft`; full suite runs when `llm` extras are installed):
+
+```bash
+pytest -q
+```
+
+## Quick Start
+
+### 1. Shortcut Audits (ProsQA / ProntoQA)
+
+```bash
+python -m scripts.audit_prontoqa_shortcut --split test --local-path data/prontoqa/prontoqa_test.json
+python -m scripts.audit_prosqa_shortcut --split test --local-path data/prosqa/prosqa_test.json
+```
+
+### 2. Route B: Stage-1 Compute-Aware Chunk-Local Codec
+
+```bash
+python -m dlm.train.train_llm_codec \
+  --model-name meta-llama/Llama-3.2-1B-Instruct \
+  --dataset gsm8k \
+  --R 5 --d-z 256 \
+  --chunk-strategy compute_aware --c-expr 12 --c-res 4 \
+  --chunk-local --chunk-local-decode \
+  --gate-threshold 0.95 \
+  --epochs 3 --batch-size 256 --micro-batch-size 4 --lr 1e-4 --seed 0 \
+  --out-dir outputs/route_b_codec_s0
+```
+
+### 3. Route B: Stage-2 Codec-Target CoLaR Generator
+
+```bash
+python -m dlm.train.train_colar_codec_gen \
+  --codec-ckpt outputs/route_b_codec_s0/codec_best.pt \
+  --model-name meta-llama/Llama-3.2-1B-Instruct \
+  --dataset gsm8k \
+  --epochs 3 --batch-size 256 --micro-batch-size 4 --lr 1e-4 --seed 0 \
+  --out-dir outputs/route_b_gen_s0
+```
+
+### 4. Matched CoLaR, CODI, & SFT Baselines
+
+```bash
+# CoLaR with compute-aware chunking (7-module LoRA, mean-pool compression)
+python -m dlm.train.train_phase2_colar \
+  --system colar_compute_aware \
+  --target-modules q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj \
+  --c-expr 12 --c-res 4 --epochs 3 --seed 0 \
+  --out-dir outputs/colar_ca_s0
+
+# CoLaR fixed compression (c=4 or c=5)
+python -m dlm.train.train_phase2_colar \
+  --system colar --c 4 \
+  --target-modules q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj \
+  --epochs 3 --seed 0 \
+  --out-dir outputs/colar_c4_s0
+
+# CODI baseline (n_latents=6 continuous self-distillation)
+python -m dlm.train.train_codi \
+  --dataset gsm8k --n-latents 6 --epochs 3 --seed 0 \
+  --out-dir outputs/codi_3ep_s0
+
+# Standard CoT / No-CoT SFT baselines
+python -m dlm.train.train_llm_baseline --mode cot --epochs 3 --seed 0 --out-dir outputs/sft_cot_s0
+python -m dlm.train.train_llm_baseline --mode no_cot --epochs 3 --seed 0 --out-dir outputs/sft_nocot_s0
+```
+
+### 5. Unified 4-Layer Probe, OOD Math, & Synchronized `bs=1` Latency Suite
+
+```bash
+python -m dlm.eval.eval_phase2_suite \
+  --model-name meta-llama/Llama-3.2-1B-Instruct \
+  --dataset gsm8k \
+  --run-dirs outputs/colar_ca_s0,outputs/colar_c4_s0
+
+python -m scripts.eval_m3_efficiency_ood \
+  --colar-dirs outputs/colar_ca_s0 \
+  --codec-gen-dirs outputs/route_b_gen_s0
+```
+
+*(For non-GSM8K datasets, pass `--dataset prosqa` or `--dataset prontoqa` and point `--{prosqa,prontoqa}-{train,val,test}` to JSON splits matching the Coconut format.)*
+
+## Summary of Verified Results
+
+All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), using `batch_size=256`, `lr=1e-4`:
+
+### GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs, 3 Training Seeds `s0..s2`)
+
+| Method | `#L` | Test Acc | SVAMP | GSM-Hard | MultiArith | Probe `TF` / `FR` | `StepFullDecod` | `ProbAllSteps` |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| **Route B** (`compute_aware 12/4` Codec + Gen) | 6.43 | **35.76 ± 0.39%** | **53.89%** | **8.11%** | **92.41%** | **87.93%** / **43.69%** | **27.92%** | **13.62 ± 0.57%** |
+| **CoLaR + CA** (`12/4` mean-pool) | 6.18 | 33.28 ± 1.34% | 53.67% | 7.40% | **92.41%** | 69.34% / 36.79% | 11.36% | 0.03 ± 0.04% |
+| **CoLaR** (`c=4`) | 7.16 | 27.80 ± 0.57% | 47.67% | 6.29% | 90.37% | 60.73% / 34.67% | 10.68% | 1.49 ± 0.31% |
+| **CoLaR** (`c=5`) | 5.82 | 25.73 ± 0.44% | 45.89% | 5.59% | 82.41% | 49.62% / 31.36% | 10.76% | 0.99 ± 0.08% |
+
+### Logic Reasoning: ProntoQA (`n=800`, 15 Ep) & ProsQA (`n=500`, 15 Ep, `seed=0`)
+
+Both test splits pass prompt-only shortcut audits (`ProntoQA`: majority `50.50%`, negation-cue `53.50%`; `ProsQA`: 1st/2nd candidate `52.00%/48.00%`).
+
+| Dataset | Method | `#L` | E2E Ans | `TF` Step | `FR` Step | `StepFullDecod` | `ProbAllSteps` | `ValidStep` |
+| :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| ProntoQA | **Route B** (`CA 12/4`) | 14.48 | **100.00%** | **99.86%** | **99.85%** | **99.85%** | **98.50%** | **99.99%** |
+| ProntoQA | **CoLaR + CA** (`12/4`) | 14.47 | 99.88% | — | — | 77.62% | 15.38% | 94.94% |
+| ProntoQA | **CoLaR** (`c=5`) | 16.96 | 98.38% | — | — | 89.33% | 11.75% | 89.96% |
+| ProsQA | **Route B** (`CA 12/4`) | 8.32 | **97.20%** | **89.01%** | **73.08%** | **72.55%** | **62.60%** | **99.42%** |
+| ProsQA | **CoLaR + CA** (`12/4`) | 8.64 | 94.40% | — | — | 66.47% | 2.80% | 91.91% |
+| ProsQA | **CoLaR** (`c=5`) | 7.30 | 94.00% | — | — | 57.54% | 1.60% | 82.66% |
