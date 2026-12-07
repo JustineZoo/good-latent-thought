@@ -126,7 +126,7 @@ python -m scripts.eval_m3_efficiency_ood \
   --codec-gen-dirs outputs/route_b_gen_s0
 ```
 
-*(For non-GSM8K datasets, pass `--dataset prosqa` or `--dataset prontoqa` and point `--{prosqa,prontoqa}-{train,val,test}` to JSON splits matching the Coconut format.)*
+*(For non-GSM8K datasets, pass `--dataset prosqa` or `--dataset prontoqa` to the training scripts in §§2–4 with `--{prosqa,prontoqa}-{train,val,test}` pointing to Coconut-format JSON splits; the evaluation scripts in §5 read `data/{prosqa,prontoqa}/{train,valid,test}` by default.)*
 
 ## Summary of Verified Results
 
