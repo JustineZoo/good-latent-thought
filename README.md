@@ -36,29 +36,30 @@ Research codebase studying continuous and discrete latent reasoning codecs, late
 Python `>= 3.10` is required.
 
 ```bash
-# Minimal install (data loaders, metrics, shortcut audits, CPU tests)
+# Minimal install (data loaders, metrics, shortcut audits — no torch)
 pip install -e ".[dev]"
 
-# Synthetic PyTorch models & trainers
+# Run full CPU/synthetic test suite (requires torch from [train])
 pip install -e ".[train,dev]"
+pytest -q
 
-# Full LLM codec / CoLaR / CODI / LoRA experiments (GPU recommended)
+# Full LLM codec / CoLaR / CODI / LoRA experiments & LLM tests (GPU recommended)
 pip install -e ".[train,llm,dev]"
-```
-
-Run tests locally (non-LLM tests work without `transformers`/`peft`; full suite runs when `llm` extras are installed):
-
-```bash
 pytest -q
 ```
+
+> **Note:** `data/` is gitignored and not bundled in this repository. GSM8K-Aug, SVAMP, GSM-Hard, MultiArith, and ProsQA download from Hugging Face (`whynlp/gsm8k-aug`, `ChilleD/SVAMP`, `reasoning-machines/gsm-hard`, `ChilleD/MultiArith`, `whynlp/prosqa`), while natural-language ProntoQA expects Coconut-format JSON splits at `data/prontoqa/prontoqa_{train,valid,test}.json` (or explicit `--prontoqa-{train,val,test}` paths).
 
 ## Quick Start
 
 ### 1. Shortcut Audits (ProsQA / ProntoQA)
 
 ```bash
+# ProsQA (downloads whynlp/prosqa unless --local-path is provided)
+python -m scripts.audit_prosqa_shortcut --split test
+
+# ProntoQA (requires Coconut prontoqa_test.json locally)
 python -m scripts.audit_prontoqa_shortcut --split test --local-path data/prontoqa/prontoqa_test.json
-python -m scripts.audit_prosqa_shortcut --split test --local-path data/prosqa/prosqa_test.json
 ```
 
 ### 2. Route B: Stage-1 Compute-Aware Chunk-Local Codec
@@ -82,6 +83,7 @@ python -m dlm.train.train_colar_codec_gen \
   --codec-ckpt outputs/route_b_codec_s0/codec_final.pt \
   --model-name meta-llama/Llama-3.2-1B-Instruct \
   --dataset gsm8k \
+  --max-n-latent-forward 64 \
   --epochs 3 --batch-size 256 --micro-batch-size 4 --lr 1e-4 --seed 0 \
   --out-dir outputs/route_b_gen_s0
 ```
@@ -116,21 +118,28 @@ python -m dlm.train.train_llm_baseline --mode no_cot --epochs 3 --seed 0 --out-d
 ### 5. Unified 4-Layer Probe, OOD Math, & Synchronized `bs=1` Latency Suite
 
 ```bash
+# 4L probe, snapshots & efficiency suite (CoLaR / Token-MTP)
 python -m dlm.eval.eval_phase2_suite \
   --model-name meta-llama/Llama-3.2-1B-Instruct \
   --dataset gsm8k \
   --run-dirs outputs/colar_ca_s0 outputs/colar_c4_s0
 
+# 4L step-decodability probe for CODI checkpoints
+python -m dlm.eval.eval_codi_probe \
+  --model-name meta-llama/Llama-3.2-1B-Instruct \
+  --run-dirs outputs/codi_3ep_s0
+
+# OOD math + bs=1 KV/latency benchmark (loads meta-llama/Llama-3.2-1B-Instruct from HF Hub/cache)
 python -m scripts.eval_m3_efficiency_ood \
   --colar-dirs outputs/colar_ca_s0 \
   --codec-gen-dirs outputs/route_b_gen_s0
 ```
 
-*(For non-GSM8K datasets, pass `--dataset prosqa` or `--dataset prontoqa` to the training scripts in §§2–4 with `--{prosqa,prontoqa}-{train,val,test}` pointing to Coconut-format JSON splits; the evaluation scripts in §5 read `data/{prosqa,prontoqa}/{train,valid,test}` by default.)*
+*(For non-GSM8K datasets, pass `--dataset prosqa` or `--dataset prontoqa` to the training scripts in §§2–4 with `--{prosqa,prontoqa}-{train,val,test}` pointing to Coconut-format JSON splits; `eval_phase2_suite`, `eval_codi_probe`, and `eval_m3_efficiency_ood` read `data/{prosqa,prontoqa}/{prosqa,prontoqa}_{train,test}.json` by default.)*
 
 ## Summary of Verified Results
 
-All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), using `batch_size=256`, `lr=1e-4` (`CODI`: `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`; `Route B` ProntoQA/ProsQA: `epochs=15`, `--max-n-latent-forward 64`):
+All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), using `batch_size=256`, `lr=1e-4` (`CODI`: `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`; `Route B` Stage-2: `--max-n-latent-forward 64`; ProntoQA/ProsQA: `epochs=15`):
 
 ### GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs, 3 Training Seeds `s0..s2`)
 
@@ -141,17 +150,18 @@ All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (
 | **CoLaR** (`c=4`) | 7.16 | 27.80 ± 0.57% | 47.67% | 6.29% | 90.37% | 60.73% / 34.67% | 10.68% | 1.49 ± 0.31% |
 | **CoLaR** (`c=5`) | 5.82 | 25.73 ± 0.44% | 45.89% | 5.59% | 82.41% | 49.62% / 31.36% | 10.76% | 0.99 ± 0.08% |
 
-### GSM8K-Aug (`10 Epochs`, Completed Baselines, `seed=0`)
+### GSM8K-Aug (`10 Epochs`, Completed Baselines)
 
-| Method | `#L` | Test Acc | SVAMP | GSM-Hard | MultiArith | Probe `TF` / `FR` | `StepFullDecod` | `ProbAllSteps` |
-| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| **CoT SFT** | — | 56.86% | 65.33% | 14.71% | 98.89% | — | — | — |
-| **No-CoT SFT** | — | 28.28% | 42.33% | 6.29% | 62.22% | — | — | — |
-| **CoLaR + CA** (`12/4` mean-pool) | 6.29 | **40.41%** | **53.00%** | **8.87%** | **93.33%** | **75.45%** / **42.90%** | 14.08% | 0.00% |
-| **CoLaR** (`c=5`) | 5.88 | 34.42% | 51.00% | 8.04% | 88.89% | 54.04% / 36.08% | **14.22%** | 1.59% |
-| **CoLaR** (`c=4`) | 6.80 | 33.97% | 50.00% | 7.81% | 92.78% | 63.88% / 38.51% | 13.22% | **2.20%** |
+| Method | Seeds | `#L` | Test Acc | SVAMP | GSM-Hard | MultiArith | Probe `TF` / `FR` | `StepFullDecod` | `ProbAllSteps` |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| **CoT SFT** | 1 (`s0`) | — | 56.86% | 65.33% | 14.71% | 98.89% | — | — | — |
+| **No-CoT SFT** | 1 (`s0`) | — | 28.28% | 42.33% | 6.29% | 62.22% | — | — | — |
+| **CoLaR + CA** (`12/4` mean-pool) | 2 (`s0,s1`) | 6.33 | **39.99 ± 0.59%** (`40.41%, 39.58%`) | **54.34%** | **8.98%** | **95.28%** | **75.45%** / **42.90%** (`s0`) | 14.08% (`s0`) | 0.00% (`s0`) |
+| **CoLaR** (`c=5`) | 1 (`s0`) | 5.88 | 34.42% | 51.00% | 8.04% | 88.89% | 54.04% / 36.08% | **14.22%** | 1.59% |
+| **CoLaR** (`c=4`) | 1 (`s0`) | 6.80 | 33.97% | 50.00% | 7.81% | 92.78% | 63.88% / 38.51% | 13.22% | **2.20%** |
+| **Token-MTP** (`c=5`) | 1 (`s0`) | 5.52 | 24.87% | 52.00% | 5.23% | 90.00% | — | — | — |
 
-*(10-epoch `Route B` `s0..s2`, `CoLaR + CA` `s1..s2`, `Token-MTP`, and `CODI` are currently running.)*
+*(10-epoch `Route B` `s0..s2`, `CoLaR + CA` `s2`, and `CODI` are currently running.)*
 
 ### Logic Reasoning: ProntoQA (`n=800`, 15 Ep) & ProsQA (`n=500`, 15 Ep)
 
@@ -159,12 +169,12 @@ Both test splits pass prompt-only shortcut audits (`ProntoQA`: majority `50.50%`
 
 | Dataset | Method | Seeds | `#L` | E2E Ans | `TF` Step | `FR` Step | `StepFullDecod` | `ProbAllSteps` | `ValidStep` |
 | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| ProntoQA | **Route B** (`CA 12/4`) | 2 (`s0,s1`) | 14.48 | **99.94 ± 0.09%** (`100.00%, 99.88%`) | **99.85%** | **99.80%** | **99.80%** | **98.38%** (`98.50%, 98.25%`) | **99.99%** |
+| ProntoQA | **Route B** (`CA 12/4`) | 3 (`s0..s2`) | 14.47 | **99.92 ± 0.07%** (`100.00%, 99.88%, 99.88%`) | **99.88%** | **99.83%** | **99.83%** | **98.58 ± 0.38%** (`98.50%, 98.25%, 99.00%`) | **99.99%** |
 | ProntoQA | **Route A′** (`chunk_local R=5`) | 1 (`s0`) | 16.54 | **100.00%** | 99.99% | 99.74% | 99.74% | 97.25% | **99.99%** |
 | ProntoQA | **CoLaR + CA** (`12/4`) | 3 (`s0..s2`) | 14.48 | 99.88 ± 0.00% | 78.97% (`s0`) | 77.63% (`s0`) | 77.62% (`s0`) | 15.38% (`s0`) | 94.94% (`s0`) |
 | ProntoQA | **CoLaR** (`c=5`) | 1 (`s0`) | 16.96 | 98.38% | 99.14% | 89.33% | 89.33% | 11.75% | 89.96% |
 | ProntoQA | **CODI** (`k=6`) | 1 (`s0`) | 6.00 | 49.50% | — | 0.37% | 0.38% | 0.00% | 50.29% |
 | ProsQA | **Route B** (`CA 12/4`) | 2 (`s0,s1`) | 8.01 | **96.30 ± 1.27%** (`97.20%, 95.40%`) | 88.87% | **72.65%** | **72.26%** | **62.70%** (`62.60%, 62.80%`) | **99.66%** |
 | ProsQA | **Route A′** (`chunk_local R=5`) | 1 (`s0`) | 7.26 | 95.60% | 87.82% | 70.60% | 70.02% | 60.20% | 99.60% |
-| ProsQA | **CoLaR + CA** (`12/4`) | 1 (`s0`) | 8.64 | 94.40% | **94.64%** | 67.22% | 66.47% | 2.80% | 91.91% |
+| ProsQA | **CoLaR + CA** (`12/4`) | 2 (`s0,s2`) | 8.54 | 95.20 ± 1.13% (`94.40%, 96.00%`) | **94.64%** (`s0`) | 67.22% (`s0`) | 66.47% (`s0`) | 2.80% (`s0`) | 91.91% (`s0`) |
 | ProsQA | **CoLaR** (`c=5`) | 1 (`s0`) | 7.30 | 94.00% | 84.17% | 58.95% | 57.54% | 1.60% | 82.66% |
