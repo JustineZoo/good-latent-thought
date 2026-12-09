@@ -15,10 +15,14 @@ from dlm.models.phase2_colar import build_step_chunks
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model-name", default="meta-llama/Llama-3.2-1B-Instruct")
+    p = argparse.ArgumentParser(description="Track A data & LoRA target audits")
+    p.add_argument(
+        "--model-name",
+        default="meta-llama/Llama-3.2-1B-Instruct",
+    )
     args = p.parse_args()
-    tok = AutoTokenizer.from_pretrained(args.model_name)
+    model_path = args.model_name
+    tok = AutoTokenizer.from_pretrained(model_path)
     tok.add_special_tokens({"pad_token": "[PAD]"})
     sep_id = tok.convert_tokens_to_ids("###")
 

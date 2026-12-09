@@ -31,7 +31,7 @@ dev = ["pytest>=7.0"]
 hub = ["huggingface_hub>=0.26"]
 
 [tool.setuptools.packages.find]
-include = ["dlm*", "reproduce*"]
+include = ["dlm*", "reproduce*", "scripts*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
