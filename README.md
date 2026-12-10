@@ -196,15 +196,15 @@ All results below are on **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (
 
 | Method | Seeds | `#L` | Test Acc | SVAMP | GSM-Hard | MultiArith | Probe `TF` / `FR` | `StepFullDecod` | `ProbAllSteps` |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| **CoT SFT** | 3 (`s0..s2`) | — | 56.31 ± 0.90% | 66.33% (`s0`) | 14.71% (`s0`) | 99.44% (`s0`) | — | — | — |
+| **CoT SFT** | 3 (`s0..s2`) | — | 56.31 ± 0.90% | 62.89% | 14.71% | 98.52% | — | — | — |
 | **Route B** (`CA 12/4` Codec + Gen) | 3 (`s0..s2`) | 6.48 | **42.00 ± 0.77%** | 55.89% | **9.65%** | **97.04%** | **89.53%** / **46.05%** | **31.25%** | **17.16%** |
 | **Token-MTP** (`c=5`) | 1 (`s0`) | 5.71 | 40.79% | **56.67%** | 9.10% | 96.11% | — | — | — |
 | **CoLaR + CA** (`12/4` mean-pool) | 3 (`s0..s2`) | 6.32 | 39.93 ± 0.31% (`40.26%, 39.65%, 39.88%`) | 54.56% | 8.90% | 94.26% | 73.48% / 42.06% | 14.02% | 0.15% |
 | **CoLaR** (`c=5`) | 1 (`s0`) | 6.01 | 34.27% | 51.33% | 8.04% | 89.44% | 54.07% / 36.35% | 14.20% | 1.59% |
 | **CoLaR** (`c=4`) | 1 (`s0`) | 6.83 | 34.27% | 50.00% | 8.04% | 92.78% | 63.94% / 38.49% | 13.22% | 2.27% |
-| **No-CoT SFT** | 3 (`s0..s2`) | — | 28.20 ± 0.42% | 42.33% (`s0`) | 6.07% (`s0`) | 60.56% (`s0`) | — | — | — |
+| **No-CoT SFT** | 3 (`s0..s2`) | — | 28.20 ± 0.42% | 43.56% | 6.72% | 57.78% | — | — | — |
 
-*(Remaining 10-epoch GSM8K 3-seed baselines — `CoLaR` `c=4`/`c=5`, `Token-MTP` `s1..s2`, `CoT`/`No-CoT SFT` `s1..s2` OOD, and `CODI` — are currently running; the 3-seed Logic baselines below are complete except ProsQA `No-CoT SFT`.)*
+*(Remaining 10-epoch GSM8K 3-seed baselines — `CoLaR` `c=4`/`c=5`, `Token-MTP` `s1..s2`, and `CODI` — are currently running; the 3-seed Logic baselines below are complete except ProsQA `No-CoT SFT`.)*
 
 ### Logic Reasoning: ProntoQA (`n=800`, 15 Ep) & ProsQA (`n=500`, 15 Ep)
 
