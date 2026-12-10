@@ -22,6 +22,7 @@ def main() -> None:
     )
     args = p.parse_args()
     model_path = args.model_name
+
     tok = AutoTokenizer.from_pretrained(model_path)
     tok.add_special_tokens({"pad_token": "[PAD]"})
     sep_id = tok.convert_tokens_to_ids("###")

@@ -205,9 +205,9 @@ def train_or_load_probe(
 
 def parse_args():
     p = argparse.ArgumentParser(description="Phase 1b Split-vs-Whole Step Accuracy Breakdown")
-    p.add_argument("--colar-dir", default=None, required=True)
-    p.add_argument("--ckpt", default=None, required=True)
-    p.add_argument("--hparams", default=None, required=True)
+    p.add_argument("--colar-dir", required=True, help="Path to external CoLaR repository checkout")
+    p.add_argument("--ckpt", required=True, help="Path to trained CoLaR checkpoint (.ckpt)")
+    p.add_argument("--hparams", required=True, help="Path to CoLaR hparams.yaml")
     p.add_argument("--probe-dir", default="outputs/phase1b_step_boundary_probes")
     p.add_argument("--factors", type=int, nargs="+", default=[1, 2, 3, 5])
     p.add_argument("--probe-steps", type=int, default=4000)
