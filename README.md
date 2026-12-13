@@ -194,7 +194,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | `CoLaR` (`c=5`) | 3 | 28.67% / 25.57 ± 0.24% | 5.80 | 74.01% | 49.71% / 31.31% | 10.75% / 1.04% / 22.06% | 2602.8 KB (303.7 ms) | 46.00% | 5.53% | 83.15% |
 | `Route A` (`λ=0.10`) | 1 | 24.20% / 24.41% | 5.66 | 99.89% | 56.85% / 32.25% | 12.63% / 3.79% / 27.06% | 2603.4 KB (308.1 ms) | 40.00% | 5.31% | 81.67% |
 
-*(3-epoch `s0` ablations: `Route A` `λ=0.02/0.50` get `23.43%/23.05%`; `M1 chunk_local R=1` Stage 2 gets **47.16%** [`#L=25.07`, `TF=85.48%`, `FR=49.82%`, `ProbAll=19.86%`, `KV=3224.4 KB`, `191.7 ms`, `SVAMP=61.33%`, `GSM-Hard=10.77%`, `MultiArith=95.56%`] vs. `M1 Flow-AR` `8.87%`.)*
+*(3-epoch `s0` ablations: `Route A` `λ=0.02/0.50` get `23.43%/23.05%`; `M1 chunk_local R=1` Stage 2 gets **47.16%** [`#L=25.07`, `TF=85.48%`, `FR=49.82%`, `ProbAll=19.86%`, `KV=3224.4 KB`, `191.7 ms`, `SVAMP=61.33%`, `GSM-Hard=10.77%`, `MultiArith=95.56%`] vs. `M1 Flow-AR` `8.87%`; Surprisal `<EOC>` Stage-1 codecs pass gate at **100.00% dev / 99.85% test** [`step_aligned`, `#L=6.60`] and **99.87% dev / 99.87% test** [`unaligned`, `#L=6.54`], while mean-pooling `CoLaR + step_aligned_surprisal` `s0` gets `26.61%` E2E [`#L=6.24`, `Ceil=64.85%`, `TF=36.95%`, `FR=27.78%`, `ProbAll=0.30%`, `308.6 ms`, `2619.7 KB`, `SVAMP=38.33%`, `GSM-Hard=6.29%`, `MultiArith=78.33%`].)*
 
 ### GSM8K-Aug (`10 Epochs`)
 
@@ -208,7 +208,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | `CoLaR` (`c=5`) | 3 | 33.74 ± 0.50% | 5.75 | 54.37% / 36.31% | 14.23% / 1.44% / 27.92% | 2604.1 KB (337.7 ms) | 51.44% | 7.86% | 86.67% |
 | `No-CoT SFT` | 3 | 28.20 ± 0.42% | — | — | — | 2176.2 KB (143.8 ms) | 43.56% | 6.72% | 57.78% |
 
-*(SFT pre-answer KV: `CoT` `2882.5 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`. `CODI` 10-epoch runs are ongoing.)*
+*(SFT pre-answer KV: `CoT` `2882.5 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`. `CODI` `k=6` `10-ep` `s0` complete: `41.85%` GSM8K [`#L=6.00`, `199.6 ms`, `2488.5 KB`], `SVAMP=47.00%`, `GSM-Hard=9.48%`, `MultiArith=86.67%`; `s0` probe & `s1/s2` ongoing.)*
 
 ### Logic Reasoning: ProntoQA (`n=800`) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
 
