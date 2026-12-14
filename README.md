@@ -201,14 +201,15 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | Method | Seeds | Test E2E | `#L` | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP | GSM-Hard | MultiArith |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | `CoT SFT` | 3 | 56.31 ± 0.90% | — | — | — | 2985.4 KB (933.6 ms) | 62.89% | 14.71% | 98.52% |
-| **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | **2626.6 KB (311.8 ms)** | 55.89% | **9.65%** | **97.04%** |
+| **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | 2626.6 KB (311.8 ms) | 55.89% | **9.65%** | **97.04%** |
+| `CODI` (`k=6`) | 3 | 40.97 ± 2.08% | 6.00 | — / 17.39% | 0.30% / 0.00% / 8.10% | **2488.5 KB (202.6 ms)** | 46.78% | 9.50% | 85.74% |
 | `Token-MTP` (`c=5`) | 3 | 40.66 ± 0.80% | 5.68 | — | — | 3225.2 KB (330.7 ms) | **56.56%** | 9.15% | 93.33% |
 | `CoLaR + CA` (`12/4`) | 3 | 39.93 ± 0.31% | 6.32 | 73.48% / 42.06% | 14.02% / 0.15% / 26.89% | 2621.2 KB (307.0 ms) | 54.56% | 8.90% | 94.26% |
 | `CoLaR` (`c=4`) | 3 | 35.10 ± 0.72% | 6.77 | 63.93% / 39.03% | 14.04% / 2.20% / 29.88% | 2636.9 KB (371.5 ms) | 53.00% | 8.29% | 94.81% |
 | `CoLaR` (`c=5`) | 3 | 33.74 ± 0.50% | 5.75 | 54.37% / 36.31% | 14.23% / 1.44% / 27.92% | 2604.1 KB (337.7 ms) | 51.44% | 7.86% | 86.67% |
 | `No-CoT SFT` | 3 | 28.20 ± 0.42% | — | — | — | 2176.2 KB (143.8 ms) | 43.56% | 6.72% | 57.78% |
 
-*(SFT pre-answer KV: `CoT` `2882.5 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`. 2-seed `CODI` `k=6` `10-ep` [`s0, s2` complete; `s1` ongoing]: `42.15 ± 0.43%` GSM8K [`41.85, 42.46`; `#L=6.00`, `200.6 ms`, `2488.5 KB`], `SVAMP=48.00%`, `GSM-Hard=9.74%`, `MultiArith=90.56%`, 4L Probe `FR=20.38%` / `StepFull=0.32%` / **`ProbAll=0.00%`** [`ProbVal=6.71%`] / `Valid=8.44%`.)*
+*(SFT pre-answer KV: `CoT` `2882.5 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`; `CODI` `ProbVal=5.51%`. Verifier-guided BoN on `Route B s0` [`temp=1.0`, greedy answer]: `Unweighted/Verifier Maj@1,@4,@8` all remain `41.77%` vs `41.70%` greedy [`Pass@8=41.85%`] due to collapsed `LatentPolicy` `std`.)*
 
 ### Logic Reasoning: ProntoQA (`n=800`) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
 
