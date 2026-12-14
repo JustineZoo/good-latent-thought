@@ -31,14 +31,6 @@ class LLMCodecConfig:
     c_expr: int = 12
     c_res: int = 4
     chunk_local_decode: bool = False
-    use_eoc_codec: bool = False
-    k_pool_queries: int = 4
-    r_min: int = 2
-    r_max: int = 8
-    r_tail_max: int = 6
-    surprisal_tau: float = 0.0
-    surprisal_tau_setup: float = 40.0
-    surprisal_is_nl: bool = False
 
 
 class LLMLatentCodec(nn.Module):
@@ -52,27 +44,8 @@ class LLMLatentCodec(nn.Module):
 
         hidden_size = encoder.config.hidden_size
         self.use_chunk_local_decode = bool(
-            cfg.chunk_local_decode
-            or cfg.residual_colar
-            or cfg.chunk_strategy == "compute_aware"
-            or cfg.use_eoc_codec
+            cfg.chunk_local_decode or cfg.residual_colar or cfg.chunk_strategy == "compute_aware"
         )
-        if cfg.use_eoc_codec:
-            cfg.chunk_local = True
-            k_q = max(1, int(cfg.k_pool_queries))
-            n_heads = 8 if hidden_size % 8 == 0 else (4 if hidden_size % 4 == 0 else 1)
-            self.pool_queries = nn.Parameter(torch.randn(1, k_q, hidden_size) * 0.02)
-            self.pool_norm = nn.LayerNorm(hidden_size)
-            self.pool_attn = nn.MultiheadAttention(embed_dim=hidden_size, num_heads=n_heads, batch_first=True)
-            self.pool_proj = nn.Linear(k_q * hidden_size, hidden_size)
-            self.eoc_head = nn.Linear(hidden_size, 1)
-            nn.init.normal_(self.eoc_head.weight, std=0.02)
-            nn.init.zeros_(self.eoc_head.bias)
-            dec_vocab = getattr(decoder.config, "vocab_size", None) or decoder.get_output_embeddings().weight.shape[0]
-            self.eoc_token_id = int(dec_vocab)
-        else:
-            self.eoc_token_id = None
-
         if cfg.residual_colar:
             cfg.chunk_local = True
             cfg.d_z = hidden_size
@@ -92,10 +65,7 @@ class LLMLatentCodec(nn.Module):
 
         max_chunks = (cfg.max_cot_len + max(1, cfg.R) - 1) // max(1, cfg.R) + 4
         self.chunk_pos = nn.Embedding(max_chunks, hidden_size)
-        if cfg.use_eoc_codec:
-            n_offsets = max(cfg.R, cfg.c_expr, cfg.c_res, cfg.r_max, int(getattr(cfg, "r_tail_max", 6))) + 2
-        else:
-            n_offsets = max(cfg.R, cfg.c_expr, cfg.c_res) + 2 if self.use_chunk_local_decode else cfg.R
+        n_offsets = max(cfg.R, cfg.c_expr, cfg.c_res) + 2 if self.use_chunk_local_decode else cfg.R
         self.offset_pos = nn.Embedding(n_offsets, hidden_size)
 
         self.register_buffer("z_mean", z_mean_init)
@@ -125,35 +95,18 @@ class LLMLatentCodec(nn.Module):
         u_ids = uniq_pairs[:, :half]
         u_mask = uniq_pairs[:, half:]
 
-        if getattr(self.cfg, "use_eoc_codec", False):
-            pos_ids = (u_mask.long().cumsum(-1) - 1).clamp(min=0)
-            out = self.encoder(
-                input_ids=u_ids,
-                attention_mask=u_mask,
-                position_ids=pos_ids,
-                output_hidden_states=True,
-            )
-            h_uniq = out.hidden_states[-1].float()
-            with torch.amp.autocast(device.type if device.type in ("cuda", "cpu") else "cpu", enabled=False):
-                kv = self.pool_norm(h_uniq)
-                q = self.pool_queries.float().expand(h_uniq.shape[0], -1, -1)
-                attn_out, _ = self.pool_attn(q, kv, kv, key_padding_mask=(~u_mask.bool()), need_weights=False)
-                pooled_uniq = self.pool_proj(attn_out.reshape(h_uniq.shape[0], -1))
-        else:
-            out = self.encoder(
-                input_ids=u_ids,
-                attention_mask=u_mask,
-                output_hidden_states=True,
-            )
-            h_uniq = out.hidden_states[-1].float()
-            m_uniq = u_mask.unsqueeze(-1).float()
-            denom_uniq = u_mask.sum(dim=-1, keepdim=True).float().clamp(min=1.0)
-            pooled_uniq = (h_uniq * m_uniq).sum(dim=1) / denom_uniq
+        out = self.encoder(
+            input_ids=u_ids,
+            attention_mask=u_mask,
+            output_hidden_states=True,
+        )
+        h_uniq = out.hidden_states[-1].float()
+        m_uniq = u_mask.unsqueeze(-1).float()
+        denom_uniq = u_mask.sum(dim=-1, keepdim=True).float().clamp(min=1.0)
+        pooled_uniq = (h_uniq * m_uniq).sum(dim=1) / denom_uniq
         pooled_flat[active] = pooled_uniq[inv]
 
         u_emb = self.encoder.get_input_embeddings()(u_ids).float()
-        m_uniq = u_mask.unsqueeze(-1).float()
-        denom_uniq = u_mask.sum(dim=-1, keepdim=True).float().clamp(min=1.0)
         base_uniq = (u_emb * m_uniq).sum(dim=1) / (denom_uniq.sqrt() + 1e-5)
         base_flat[active] = base_uniq[inv]
         return pooled_flat, base_flat, active
@@ -215,9 +168,8 @@ class LLMLatentCodec(nn.Module):
         M = z_flat.shape[0]
         device = z_flat.device
         dec_dtype = self.decoder.get_input_embeddings().weight.dtype
-        use_eoc = bool(getattr(self.cfg, "use_eoc_codec", False))
         if M == 0:
-            v = self.decoder.get_output_embeddings().weight.shape[0] + (1 if use_eoc else 0)
+            v = self.decoder.get_output_embeddings().weight.shape[0]
             return torch.zeros((0, out_len, v), device=device, dtype=dec_dtype)
 
         z_in = self._map_latent_in(z_flat)
@@ -235,11 +187,7 @@ class LLMLatentCodec(nn.Module):
             output_hidden_states=True,
         )
         h_target = out.hidden_states[-1][:, -out_len:, :]
-        vocab_logits = self.decoder.get_output_embeddings()(h_target)
-        if use_eoc:
-            eoc_logit = self.eoc_head(h_target.to(self.eoc_head.weight.dtype)).to(vocab_logits.dtype)
-            return torch.cat([vocab_logits, eoc_logit], dim=-1)
-        return vocab_logits
+        return self.decoder.get_output_embeddings()(h_target)
 
     @torch.no_grad()
     def decode_chunk_ids_and_text(
@@ -248,35 +196,21 @@ class LLMLatentCodec(nn.Module):
         tokenizer,
         max_decode_len: Optional[int] = None,
     ) -> Tuple[List[List[int]], str]:
-        """Decode chunk latents `(M, d_z)` to chunk token IDs (truncated at `<EOC>`/eos) and joined text."""
+        """Decode chunk latents `(M, d_z)` to chunk token IDs (truncated at eos) and joined text."""
         if z_flat.shape[0] == 0:
             return [], ""
-        use_eoc = bool(getattr(self.cfg, "use_eoc_codec", False))
-        if use_eoc:
-            out_len = max_decode_len or (int(self.cfg.r_max) + 1)
-            max_tokens = int(self.cfg.r_max)
-        else:
-            out_len = max_decode_len or (max(self.cfg.R, self.cfg.c_expr, self.cfg.c_res) + 1)
-            max_tokens = out_len
+        out_len = max_decode_len or (max(self.cfg.R, self.cfg.c_expr, self.cfg.c_res) + 1)
         logits = self.decode_chunk_logits(z_flat, out_len=out_len)
         pred_ids = logits.argmax(dim=-1).cpu().tolist()
-        eos_id = getattr(tokenizer, "eos_token_id", None)
-        eoc_id = self.eoc_token_id if use_eoc else None
+        eos_id = tokenizer.eos_token_id
         chunks_out: List[List[int]] = []
         flat_out: List[int] = []
         for row in pred_ids:
             trimmed = []
             for tid in row:
-                tid_i = int(tid)
-                if eoc_id is not None and tid_i == eoc_id:
+                if eos_id is not None and tid == eos_id:
                     break
-                if eos_id is not None and tid_i == eos_id:
-                    break
-                if eoc_id is not None and tid_i >= eoc_id:
-                    break
-                trimmed.append(tid_i)
-                if len(trimmed) >= max_tokens:
-                    break
+                trimmed.append(int(tid))
             chunks_out.append(trimmed)
             flat_out.extend(trimmed)
         return chunks_out, tokenizer.decode(flat_out, skip_special_tokens=True)
@@ -289,20 +223,11 @@ class LLMLatentCodec(nn.Module):
         if not chunks:
             zero = torch.tensor(0.0, device=z.device, requires_grad=True)
             return zero, zero.detach(), stats
-        use_eoc = bool(getattr(self.cfg, "use_eoc_codec", False))
-        if use_eoc:
-            out_len = int(self.cfg.r_max) + 1
-            stop_id = int(self.eoc_token_id)
-            max_ch = int(self.cfg.r_max)
-        else:
-            out_len = max(len(c) for c in chunks) + 1
-            stop_id = eos_id
-            max_ch = out_len - 1
+        out_len = max(len(c) for c in chunks) + 1
         logits = self.decode_chunk_logits(z, out_len=out_len)
         labels = torch.full((len(chunks), out_len), -100, device=z.device, dtype=torch.long)
         for i, ch in enumerate(chunks):
-            ch_trim = ch[:max_ch]
-            seq = ch_trim + [stop_id]
+            seq = ch + [eos_id]
             labels[i, : len(seq)] = torch.tensor(seq, device=z.device, dtype=torch.long)
         recon_loss = F.cross_entropy(
             logits.float().reshape(-1, logits.shape[-1]),

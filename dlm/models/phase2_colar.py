@@ -10,7 +10,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from dlm.data.chunking import build_codec_chunks, fixed_chunk_tokens, step_aligned_chunk_tokens
-from dlm.data.gsm8k_aug import format_prompt
 
 
 def get_position_ids_from_attention_mask(attention_mask: torch.Tensor) -> torch.Tensor:
@@ -227,13 +226,6 @@ class Phase2CoLaR(nn.Module):
         c_expr: int = 12,
         c_res: int = 4,
         max_cot_len: int = 160,
-        surprisal_store: Optional[object] = None,
-        surprisal_tau: float = 0.0,
-        surprisal_tau_setup: float = 40.0,
-        r_min: int = 2,
-        r_max: int = 8,
-        r_tail_max: int = 6,
-        surprisal_is_nl: bool = False,
     ):
         super().__init__()
         self.llm = llm
@@ -242,28 +234,12 @@ class Phase2CoLaR(nn.Module):
         self.use_c1 = "c1" in system
         self.use_c2 = "c2" in system
         self.use_c3a = "c3a" in system
-        if chunk_strategy is not None:
-            self.chunk_strategy = chunk_strategy
-        elif "compute_aware" in system:
-            self.chunk_strategy = "compute_aware"
-        elif "tail_surprisal" in system:
-            self.chunk_strategy = "tail_surprisal"
-        elif "step_surprisal" in system or "step_aligned_surprisal" in system:
-            self.chunk_strategy = "step_aligned_surprisal"
-        else:
-            self.chunk_strategy = "fixed"
+        self.chunk_strategy = chunk_strategy or ("compute_aware" if "compute_aware" in system else "fixed")
         self.c = c
         self.c_prime = c_prime
         self.c_expr = c_expr
         self.c_res = c_res
         self.max_cot_len = max_cot_len
-        self.surprisal_store = surprisal_store
-        self.surprisal_tau = float(surprisal_tau)
-        self.surprisal_tau_setup = float(surprisal_tau_setup)
-        self.r_min = int(r_min)
-        self.r_max = int(r_max)
-        self.r_tail_max = int(r_tail_max)
-        self.surprisal_is_nl = bool(surprisal_is_nl)
         self.K = K if self.use_c2 else 1
         self.refine_steps = max(1, refine_steps)
         self.embeds_std = embeds_std
@@ -329,51 +305,21 @@ class Phase2CoLaR(nn.Module):
         device = next(self.llm.parameters()).device
         return enc["input_ids"].to(device), enc["attention_mask"].to(device)
 
-    def build_chunks_for_batch(
+    def compress_steps_batch(
         self,
         steps_list: List[str],
-        questions: Optional[List[str]] = None,
-        prompts: Optional[List[str]] = None,
-        step_lists: Optional[List[List[str]]] = None,
-    ) -> List[List[List[int]]]:
-        """Build `[sep_chunk, ...cot_chunks]` per example according to `self.chunk_strategy`."""
-        if self.chunk_strategy in ("step_aligned_surprisal", "tail_surprisal"):
-            if self.surprisal_store is None:
-                raise ValueError(
-                    f"surprisal_store is required on Phase2CoLaR for chunk_strategy={self.chunk_strategy!r}"
-                )
-            per_ex: List[List[List[int]]] = []
-            for b, s in enumerate(steps_list):
-                p_b = (
-                    prompts[b]
-                    if prompts is not None
-                    else format_prompt(questions[b] if questions is not None else "")
-                )
-                ex_steps = (
-                    list(step_lists[b])
-                    if step_lists is not None
-                    else ([ln.strip() for ln in s.split("\n") if ln.strip()] if s and s.strip() else [])
-                )
-                chunks: List[List[int]] = [[self.thinking_separator_id]]
-                if ex_steps:
-                    chunks.extend(
-                        self.surprisal_store.get_chunks(
-                            p_b,
-                            ex_steps,
-                            strategy=self.chunk_strategy,
-                            tau=self.surprisal_tau,
-                            r_min=self.r_min,
-                            r_max=self.r_max,
-                            is_nl=self.surprisal_is_nl,
-                            tokenizer=self.tokenizer,
-                            tau_setup=self.surprisal_tau_setup,
-                            r_tail_max=self.r_tail_max,
-                        )
-                    )
-                per_ex.append(chunks)
-            return per_ex
+        answer_sep_embed: torch.Tensor,
+        rng: Optional[random.Random] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        """Encode variable-length step chunks (Vanilla fixed-c or C1 step-aligned) with left padding."""
+        B = len(steps_list)
+        device = answer_sep_embed.device
+        dtype = answer_sep_embed.dtype
+        H = answer_sep_embed.shape[-1]
+        emb_layer = self.get_input_embeddings()
+        py_rng = rng or random
 
-        return [
+        per_ex_chunks = [
             build_step_chunks(
                 s,
                 self.tokenizer,
@@ -390,27 +336,6 @@ class Phase2CoLaR(nn.Module):
             )
             for s in steps_list
         ]
-
-    def compress_steps_batch(
-        self,
-        steps_list: List[str],
-        answer_sep_embed: torch.Tensor,
-        rng: Optional[random.Random] = None,
-        questions: Optional[List[str]] = None,
-        prompts: Optional[List[str]] = None,
-        step_lists: Optional[List[List[str]]] = None,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
-        """Encode variable-length step chunks (Vanilla fixed-c, C1, compute_aware, or step_aligned_surprisal) with left padding."""
-        B = len(steps_list)
-        device = answer_sep_embed.device
-        dtype = answer_sep_embed.dtype
-        H = answer_sep_embed.shape[-1]
-        emb_layer = self.get_input_embeddings()
-        py_rng = rng or random
-
-        per_ex_chunks = self.build_chunks_for_batch(
-            steps_list, questions=questions, prompts=prompts, step_lists=step_lists
-        )
         max_chunks = max(len(ch) for ch in per_ex_chunks)
 
         steps_embeds = torch.zeros((B, max_chunks, H), device=device, dtype=dtype)
@@ -517,8 +442,6 @@ class Phase2CoLaR(nn.Module):
         steps_list: List[str],
         answers: List[str],
         rng: Optional[random.Random] = None,
-        prompts: Optional[List[str]] = None,
-        step_lists: Optional[List[List[str]]] = None,
     ) -> Dict[str, torch.Tensor]:
         B = len(questions)
         emb_layer = self.get_input_embeddings()
@@ -534,12 +457,7 @@ class Phase2CoLaR(nn.Module):
         a_embeds = emb_layer(a_ids)
 
         steps_embeds, steps_mask, steps_labels, shifted_sub_targets = self.compress_steps_batch(
-            steps_list,
-            answer_sep_embed=a_embeds[:, 0:1, :],
-            rng=rng,
-            questions=questions,
-            prompts=prompts,
-            step_lists=step_lists,
+            steps_list, answer_sep_embed=a_embeds[:, 0:1, :], rng=rng
         )
 
         L_q = q_embeds.shape[1]
@@ -884,8 +802,6 @@ class Phase2CoLaR(nn.Module):
         questions: List[str],
         steps_list: List[str],
         answers: List[str],
-        prompts: Optional[List[str]] = None,
-        step_lists: Optional[List[List[str]]] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compute gold compressed step embeddings and teacher-forced predictions.
 
@@ -905,13 +821,7 @@ class Phase2CoLaR(nn.Module):
         a_ids, a_mask = self._prepare_texts(a_texts, padding_side="right")
         a_embeds = emb_layer(a_ids)
 
-        steps_embeds, steps_mask, _, _ = self.compress_steps_batch(
-            steps_list,
-            answer_sep_embed=a_embeds[:, 0:1, :],
-            questions=questions,
-            prompts=prompts,
-            step_lists=step_lists,
-        )
+        steps_embeds, steps_mask, _, _ = self.compress_steps_batch(steps_list, answer_sep_embed=a_embeds[:, 0:1, :])
         L_q = q_embeds.shape[1]
         L_s = steps_embeds.shape[1]
 
