@@ -200,7 +200,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 
 | Method | Seeds | Test E2E | `#L` | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP | GSM-Hard | MultiArith |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `CoT SFT` | 3 | 56.38 ± 0.99% | — | — | — | 2987.5 KB (695.8 ms) | 62.89% | 14.71% | 98.52% |
+| `CoT SFT` | 3 | 56.79 ± 0.95% | — | — | — | 2987.5 KB (695.8 ms) | 63.11% | 14.73% | 98.15% |
 | **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | 2626.7 KB (267.4 ms) | 55.89% | **9.65%** | **97.04%** |
 | `CODI` (`k=6`) | 3 | 40.97 ± 2.08% | 6.00 | — / 17.39% | 0.30% / 0.00% / 8.10% | **2488.5 KB (210.9 ms)** | 46.78% | 9.50% | 85.74% |
 | `Token-MTP` (`c=5`) | 3 | 40.66 ± 0.80% | 5.68 | — | — | 3226.4 KB (245.1 ms) | **56.56%** | 9.15% | 93.33% |
@@ -209,7 +209,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | `CoLaR` (`c=5`) | 3 | 33.74 ± 0.50% | 5.75 | 54.37% / 36.31% | 14.23% / 1.44% / 27.92% | 2602.6 KB (256.9 ms) | 51.44% | 7.86% | 86.67% |
 | `No-CoT SFT` | 3 | 28.20 ± 0.42% | — | — | — | 2176.2 KB (102.8 ms) | 43.56% | 6.72% | 57.78% |
 
-*(SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`; `CODI` `ProbVal=5.51%`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ms`, `2.38×`]. Paired per-example verify-then-fallback at `valid_frac == 1.00` [`46.60 ± 1.76%` coverage]: `Route B` `71.55 ± 0.98%` accepted / `16.14 ± 0.22%` flagged vs. paired `CoT SFT` `75.22 ± 1.93%` accepted / `39.87 ± 1.28%` flagged → empirical cascade **`54.64 ± 0.74%`** [`663.6 ms`, `1.05×` w/ verify; `639.0 ms`, `1.09×` without check; weighted KV `2819.4 KB`], `8.76 pp` below the `63.40%` flat-mean proxy.)*
+*(SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`; `CODI` `ProbVal=5.51%`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ms`, `2.38×`]. Paired per-example verify-then-fallback at `valid_frac == 1.00` [`46.60 ± 1.76%` coverage]: `Route B` `71.55 ± 0.98%` accepted / `16.14 ± 0.22%` flagged vs. paired `CoT SFT` `75.49 ± 2.01%` accepted / `40.39 ± 1.28%` flagged → empirical cascade **`54.92 ± 0.73%`** [`663.6 ms`, `1.05×` w/ verify; `639.0 ms`, `1.09×` without check; weighted KV `2819.4 KB`], `8.49 pp` below the `63.40%` flat-mean proxy. `CoT SFT` GSM8K/OOD scores updated after fixing the optional-`$` regex in `gsm8k_metrics.py`.)*
 
 ### Logic Reasoning: ProsQA (`n=500`, 15 Epochs, 3 Seeds; Matched Full-A100 BF16 `bs=1`)
 
