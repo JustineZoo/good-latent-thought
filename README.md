@@ -211,20 +211,12 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 
 *(SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`; `CODI` `ProbVal=5.51%`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ms`, `2.38×`]. Paired per-example verify-then-fallback at `valid_frac == 1.00` [`46.60 ± 1.76%` coverage]: `Route B` `71.55 ± 0.98%` accepted / `16.14 ± 0.22%` flagged vs. paired `CoT SFT` `75.22 ± 1.93%` accepted / `39.87 ± 1.28%` flagged → empirical cascade **`54.64 ± 0.74%`** [`663.6 ms`, `1.05×` w/ verify; `639.0 ms`, `1.09×` without check; weighted KV `2819.4 KB`], `8.76 pp` below the `63.40%` flat-mean proxy.)*
 
-### Logic Reasoning: ProntoQA (`n=800`) & ProsQA (`n=500`, 15 Epochs, 3 Seeds; Matched Full-A100 BF16 `bs=1`)
+### Logic Reasoning: ProsQA (`n=500`, 15 Epochs, 3 Seeds; Matched Full-A100 BF16 `bs=1`)
 
-Both test splits pass prompt-only shortcut audits (`ProntoQA`: `max=53.50%`; `ProsQA`: `max=52.00%`).
+> **Audit notice (2026-12-23):** Previous ProntoQA-NL rows were removed pending re-run after an audit caught cross-split overlap and train tiling in the Dec 4 local `data/prontoqa/` files (not bundled in this repo). ProsQA (`17,886/300/500`) verified strictly disjoint and passes the prompt-only shortcut audit (`max=52.00%`).
 
 | Dataset | Method | Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) |
 | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
-| ProntoQA | `CoT SFT` | **100.00 ± 0.00%** | — | — | — | — | 9155.8 KB (1965.3 ms) |
-| ProntoQA | `No-CoT SFT` | **100.00 ± 0.00%** | — | — | — | — | 6577.0 KB (74.4 ms) |
-| ProntoQA | `Token-MTP` (`c=5`) | **100.00 ± 0.00%** | 17.18 | — | — | — | 9517.4 KB (560.3 ms) |
-| ProntoQA | `Route A′` (`R=5` local) | **100.00 ± 0.00%** | 16.55 | 100.00% | **99.97%** / 99.72% | 99.72% / 97.33% / 99.97% | 7394.6 KB (495.8 ms) |
-| ProntoQA | **Route B** (`CA 12/4`) | **99.92 ± 0.07%** | 14.47 | **100.00%** | **99.89% / 99.82%** | **99.82% / 98.58% / 99.99%** | 7328.2 KB (448.3 ms) |
-| ProntoQA | `CoLaR + CA` (`12/4`) | 99.88 ± 0.00% | 14.48 | 73.56% | 78.00% / 76.58% | 76.58% / 15.21% / 95.06% | 7328.4 KB (440.0 ms) |
-| ProntoQA | `CoLaR` (`c=5`) | 98.58 ± 0.51% | 16.95 | 100.00% | 99.43% / 88.07% | 88.07% / 12.08% / 90.01% | 7407.6 KB (488.7 ms) |
-| ProntoQA | `CODI` (`k=6`) | 50.54 ± 1.00% | 6.00 | — | — / 0.28% | 0.28% / 0.00% / 54.04% | 6929.0 KB (207.9 ms) |
 | ProsQA | `No-CoT SFT` | **99.87 ± 0.12%** | — | — | — | — | 10719.0 KB (183.3 ms) |
 | ProsQA | `CODI` (`k=6`) | **98.47 ± 1.79%** | 6.00 | — | — / 0.06% | 0.07% / 0.00% / 70.36% | 10920.6 KB (320.7 ms) |
 | ProsQA | `Route A′` (`R=5` local) | 97.00 ± 1.11% | 7.35 | 100.00% | 87.89% / 70.51% | 70.23% / 58.87% / 99.60% | 11103.4 KB (403.2 ms) |
@@ -234,4 +226,4 @@ Both test splits pass prompt-only shortcut audits (`ProntoQA`: `max=53.50%`; `Pr
 | ProsQA | `CoLaR + CA` (`12/4`) | 95.60 ± 1.06% | 8.71 | 98.45% | **94.99%** / 69.63% | 69.01% / 2.73% / 92.11% | 11162.4 KB (446.6 ms) |
 | ProsQA | `CoLaR` (`c=5`) | 94.27 ± 1.29% | 7.46 | 97.54% | 84.06% / 60.82% | 59.69% / 1.93% / 82.46% | 11104.8 KB (390.3 ms) |
 
-*(SFT Step Exact: `ProntoQA` `100.00%`, `ProsQA` `72.63%`; pre-answer KV: `ProntoQA` `9091.8 / 6481.0 KB`, `ProsQA` `11670.2 / 10472.6 KB`.)*
+*(SFT Step Exact: `ProsQA` `72.63%`; pre-answer KV: `ProsQA` `11670.2 / 10472.6 KB`.)*

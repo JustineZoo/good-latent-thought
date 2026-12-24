@@ -21,7 +21,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from dlm.data.gsm8k_aug import GSM8KExample, load_gsm8k_aug_splits
 from dlm.data.ood_math import load_ood_math_split
-from dlm.data.prontoqa_nl import load_prontoqa_nl_split
+from dlm.data.prontoqa_nl import assert_disjoint_splits, load_prontoqa_nl_split
 from dlm.data.prosqa import load_prosqa_split
 from dlm.eval.gsm8k_metrics import score_prediction, summarize_results
 from dlm.models.phase2_colar import Phase2CoLaR
@@ -289,12 +289,14 @@ def main():
             "validation": load_prosqa_split("valid", local_path=args.prosqa_val),
             "test": load_prosqa_split("test", local_path=args.prosqa_test),
         }
+        assert_disjoint_splits(splits)
     elif args.dataset == "prontoqa":
         splits = {
             "train": load_prontoqa_nl_split("train", local_path=args.prontoqa_train),
             "validation": load_prontoqa_nl_split("valid", local_path=args.prontoqa_val),
             "test": load_prontoqa_nl_split("test", local_path=args.prontoqa_test),
         }
+        assert_disjoint_splits(splits)
     else:
         splits = load_gsm8k_aug_splits(mode="cot", seed=args.seed)
 
@@ -341,6 +343,8 @@ def main():
 
         for epoch in range(start_epoch, args.epochs + 1):
             for micro_idx, batch in enumerate(loader, start=1):
+                # Historical key name kept for resume_latest.pt compatibility; tracks examples seen
+                # (true token count is computed by eval_phase2_suite.estimate_colar_tokens_seen).
                 tokens_seen += len(batch["question"])
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=(device.type == "cuda")):
                     loss_dict = model(batch["question"], batch["steps"], batch["answer"])
