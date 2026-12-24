@@ -211,12 +211,20 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 
 *(SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`; `CoT` Step Exact `52.86%`; `CODI` `ProbVal=5.51%`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ms`, `2.38×`]. Paired per-example verify-then-fallback at `valid_frac == 1.00` [`46.60 ± 1.76%` coverage]: `Route B` `71.55 ± 0.98%` accepted / `16.14 ± 0.22%` flagged vs. paired `CoT SFT` `75.49 ± 2.01%` accepted / `40.39 ± 1.28%` flagged → empirical cascade **`54.92 ± 0.73%`** [`663.6 ms`, `1.05×` w/ verify; `639.0 ms`, `1.09×` without check; weighted KV `2819.4 KB`], `8.49 pp` below the `63.40%` flat-mean proxy. `CoT SFT` GSM8K/OOD scores updated after fixing the optional-`$` regex in `gsm8k_metrics.py`.)*
 
-### Logic Reasoning: ProsQA (`n=500`, 15 Epochs, 3 Seeds; Matched Full-A100 BF16 `bs=1`)
+### Logic Reasoning: ProntoQA-NL (`n=800`, Clean Disjoint v2) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
 
-> **Audit notice (2026-12-23):** Previous ProntoQA-NL rows were removed pending re-run after an audit caught cross-split overlap and train tiling in the Dec 4 local `data/prontoqa/` files (not bundled in this repo). ProsQA (`17,886/300/500`) verified strictly disjoint and passes the prompt-only shortcut audit (`max=52.00%`).
+> **Audit notice (2026-12-24):** Previous ProntoQA-NL rows (from tiled Dec 4 local `data/prontoqa/` files) have been replaced by clean disjoint **ProntoQA-NL v2** splits (`9,000/200/800`, `0` cross-split overlaps, `100.00%` unique train, shortcut audit `PASS`, `gap=+2.38 pp`). `7/8` ProntoQA-NL v2 systems are complete (V100 batch KV/latencies shown while matched full-A100 BF16 `bs=1` timing and `CODI k=6` finish). ProsQA (`17,886/300/500`) verified strictly disjoint and passes the prompt-only shortcut audit (`max=52.00%`), with matched full-A100 BF16 `bs=1` latencies.
 
 | Dataset | Method | Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) |
 | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
+| ProntoQA v2 | **Route B** (`CA 12/4`) | **99.88 ± 0.00%** | 14.54 | **100.00%** | **99.78% / 99.55%** | **99.55% / 97.75% / 99.99%** | 7344.7 KB batch (157.3 ms batch; A100 pending) |
+| ProntoQA v2 | `CoT SFT` | 99.79 ± 0.07% | — | — | — | — | pending A100 |
+| ProntoQA v2 | `Token-MTP` (`c=5`) | 99.79 ± 0.07% | 17.17 | — | — | — | 9534.7 KB batch (88.9 ms batch; A100 pending) |
+| ProntoQA v2 | `Route A′` (`R=5` local) | 99.67 ± 0.19% | 16.54 | **100.00%** | 99.72% / 98.89% | 98.89% / 92.83% / 99.89% | 7408.8 KB batch (162.1 ms batch; A100 pending) |
+| ProntoQA v2 | `CoLaR` (`c=5`) | 99.58 ± 0.26% | 17.03 | 99.37% | 96.93% / 83.01% | 83.01% / 8.54% / 92.14% | 7424.4 KB batch (75.7 ms batch; A100 pending) |
+| ProntoQA v2 | `CoLaR + CA` (`12/4`) | 99.08 ± 0.69% | 14.51 | 92.34% | 87.76% / 82.20% | 82.20% / 21.96% / 95.17% | 7344.0 KB batch (74.8 ms batch; A100 pending) |
+| ProntoQA v2 | `No-CoT SFT` | 95.96 ± 1.13% | — | — | — | — | pending A100 |
+| ProntoQA v2 | `CODI` (`k=6`) | *running* | 6.00 | — | — | *pending* | *pending* |
 | ProsQA | `No-CoT SFT` | **99.87 ± 0.12%** | — | — | — | — | 10719.0 KB (183.3 ms) |
 | ProsQA | `CODI` (`k=6`) | **98.47 ± 1.79%** | 6.00 | — | — / 0.06% | 0.07% / 0.00% / 70.36% | 10920.6 KB (320.7 ms) |
 | ProsQA | `Route A′` (`R=5` local) | 97.00 ± 1.11% | 7.35 | 100.00% | 87.89% / 70.51% | 70.23% / 58.87% / 99.60% | 11103.4 KB (403.2 ms) |
@@ -226,4 +234,4 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | ProsQA | `CoLaR + CA` (`12/4`) | 95.60 ± 1.06% | 8.71 | 98.45% | **94.99%** / 69.63% | 69.01% / 2.73% / 92.11% | 11162.4 KB (446.6 ms) |
 | ProsQA | `CoLaR` (`c=5`) | 94.27 ± 1.29% | 7.46 | 97.54% | 84.06% / 60.82% | 59.69% / 1.93% / 82.46% | 11104.8 KB (390.3 ms) |
 
-*(SFT Step Exact: `ProsQA` `72.63%`; pre-answer KV: `ProsQA` `11670.2 / 10472.6 KB`.)*
+*(SFT Step Exact: `ProntoQA v2` `99.47%`, `ProsQA` `72.63%`; pre-answer KV: `ProsQA` `11670.2 / 10472.6 KB`, `ProntoQA v2` pending A100.)*
