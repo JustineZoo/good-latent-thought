@@ -221,7 +221,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | ProntoQA v2 | `CoT SFT` | 99.79 ± 0.07% | — | — | — | — | pending A100 |
 | ProntoQA v2 | `Token-MTP` (`c=5`) | 99.79 ± 0.07% | 17.17 | — | — | — | 9534.7 KB batch (88.9 ms batch; A100 pending) |
 | ProntoQA v2 | `Route A′` (`R=5` local) | 99.67 ± 0.19% | 16.54 | **100.00%** | 99.72% / 98.89% | 98.89% / 92.83% / 99.89% | 7408.8 KB batch (162.1 ms batch; A100 pending) |
-| ProntoQA v2 | `CoLaR` (`c=5`) | 99.58 ± 0.26% | 17.03 | 99.37% | 96.93% / 83.01% | 83.01% / 8.54% / 92.14% | 7424.4 KB batch (75.7 ms batch; A100 pending) |
+| ProntoQA v2 | `CoLaR` (`c=5`) | 99.58 ± 0.26% | 17.03 | 99.38% | 96.93% / 83.01% | 83.01% / 8.54% / 92.14% | 7424.4 KB batch (75.7 ms batch; A100 pending) |
 | ProntoQA v2 | `CoLaR + CA` (`12/4`) | 99.08 ± 0.69% | 14.51 | 92.34% | 87.76% / 82.20% | 82.20% / 21.96% / 95.17% | 7344.0 KB batch (74.8 ms batch; A100 pending) |
 | ProntoQA v2 | `No-CoT SFT` | 95.96 ± 1.13% | — | — | — | — | pending A100 |
 | ProntoQA v2 | `CODI` (`k=6`) | *running* | 6.00 | — | — | *pending* | *pending* |
