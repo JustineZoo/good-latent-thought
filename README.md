@@ -150,10 +150,13 @@ python -m scripts.refresh_affected_evals \
 
 ## Synthetic Concept-Reasoning Benchmark (`reproduce/`)
 
+> **Credit boundary:** The synthetic concept-reasoning suite (`reproduce/`, `dlm/concept/`, `dlm/generators/`, `configs/`, and synthetic `tests/`) builds on the base repository `isjakewong/what-makes-a-good-latent-thought`. The LLM latent-reasoning tracks (`dlm/models/{llm_codec,codec_colar_gen,phase2_colar,codi,phase2_token_mtp}.py`, `dlm/data/{gsm8k_aug,ood_math,prontoqa_nl,prosqa,chunking}.py`, `dlm/eval/{colar_probe,eval_phase2_suite,eval_codi_probe,gsm8k_metrics}.py`, `scripts/audit_*_shortcut.py`, and Track M LLM trainers/results below) are new additions built on top of that base.
+
 Data are generated procedurally with exact oracles; no dataset download is needed for synthetic tasks.
 
 ### Checkpoints & Claim Evaluation
 
+<!-- TODO(double-blind): Replace the non-anonymous Hugging Face handle (`yingheng/...`) on the lines below and rewrite git commit author metadata before any anonymous/double-blind submission. -->
 The companion [Hugging Face repository](https://huggingface.co/yingheng/what-makes-a-good-latent-thought-checkpoints) hosts **16 representative models and 10 codecs (~3.62 GB)** verified against [configs/checkpoints.json](configs/checkpoints.json):
 
 ```bash
