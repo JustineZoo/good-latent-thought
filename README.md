@@ -180,19 +180,19 @@ python -m reproduce.train --model s5_ar_r16_k4 --seed 1 \
 
 ## Summary of Verified Results
 
-All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed entries report `mean ± std` across `s0..s2`; `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`).
+All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed entries report `mean ± std` (`ddof=1`, sample std) across `s0..s2`; `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`). Note: OOD math splits use `SVAMP` test `n=300`, `GSM-Hard` `n=1,319`, and `MultiArith` test `n=180` (`178` unique). Training mixes `V100 FP16` and `A100 BF16` across cells; all matched latency/KV benchmarks in the 10-epoch and ProsQA tables run on `A100 80GB PCIe BF16`.
 
 ### GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs)
 
-| Method | Seeds | Val / Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP | GSM-Hard | MultiArith |
+| Method | Seeds | Val / Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP (`n=300`) | GSM-Hard (`n=1,319`) | MultiArith (`n=180`) |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| **Route B** (`CA 12/4`) | 3 | **42.27% / 35.86 ± 0.46%** | 6.45 | **99.85%** | **88.00% / 43.79%** | **27.95% / 13.62% / 58.51%** | 2628.6 KB (314.3 ms) | **53.89%** | **8.06%** | **92.41%** |
+| **Route B** (`CA 12/4`) | 3 | **42.27% / 35.86 ± 0.46%** | 6.45 | **99.85%** | **88.00% / 43.79%** | **27.95% / 13.62% / 58.51%** | 2624.6 KB (314.3 ms) | **53.89%** | **8.06%** | **92.41%** |
 | `CODI` (`k=6`) | 3 | 33.80% / 34.27 ± 0.40% | 6.00 | — | — / 15.05% | 0.47% / 0.00% / 9.89% | 2488.5 KB (246.6 ms) | 43.44% | 7.91% | 62.59% |
 | `CoLaR + CA` (`12/4`) | 3 | 39.07% / 33.41 ± 1.31% | 6.18 | 85.17% | 69.06% / 36.82% | 11.39% / 0.05% / 23.16% | 2615.4 KB (307.9 ms) | 53.78% | 7.38% | **92.41%** |
-| `Route A′` (`R=5` local) | 1 | 32.40% / 29.04% | 5.69 | 99.66% | 58.34% / 35.49% | 20.83% / 7.13% / 45.53% | 2604.2 KB (308.5 ms) | 47.67% | 6.97% | 87.22% |
+| `Route A′` (`R=5` local) | 1 | 32.40% / 29.04% | 5.69 | 99.66% | 58.34% / 35.49% | 20.83% / 7.13% / 45.53% | 2603.8 KB (308.5 ms) | 47.67% | 6.97% | 87.22% |
 | `CoLaR` (`c=4`) | 3 | 30.80% / 27.65 ± 0.43% | 7.16 | 80.71% | 60.94% / 34.64% | 10.65% / 1.57% / 22.50% | 2648.9 KB (336.5 ms) | 47.44% | 6.22% | 90.93% |
 | `CoLaR` (`c=5`) | 3 | 28.67% / 25.57 ± 0.24% | 5.80 | 74.01% | 49.71% / 31.31% | 10.75% / 1.04% / 22.06% | 2602.8 KB (303.7 ms) | 46.00% | 5.53% | 83.15% |
-| `Route A` (`λ=0.10`) | 1 | 24.20% / 24.41% | 5.66 | 99.89% | 56.85% / 32.25% | 12.63% / 3.79% / 27.06% | 2603.4 KB (308.1 ms) | 40.00% | 5.31% | 81.67% |
+| `Route A` (`λ=0.10`) | 1 | 24.20% / 24.41% | 5.66 | 99.89% | 56.85% / 32.25% | 12.63% / 3.79% / 27.06% | 2602.2 KB (308.1 ms) | 40.00% | 5.31% | 81.67% |
 
 *(3-epoch `s0` ablations: `Route A` `λ=0.02/0.50` get `23.43%/23.05%`; `M1 chunk_local R=1` Stage 2 gets **47.16%** [`#L=25.07`, `TF=85.48%`, `FR=49.82%`, `ProbAll=19.86%`, `bs=1`: `3200.3 KB`, `803.8 ms`, `SVAMP=61.33%`, `GSM-Hard=10.77%`, `MultiArith=95.56%`] vs. `M1 Flow-AR` `8.87%`.)*
 
@@ -213,7 +213,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 
 ### Logic Reasoning: ProntoQA-NL (`n=800`, Clean Disjoint v2) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
 
-> **Audit notice (2026-12-24):** Previous ProntoQA-NL rows (from tiled Dec 4 local `data/prontoqa/` files) have been replaced by clean disjoint **ProntoQA-NL v2** splits (`9,000/200/800`, `0` cross-split overlaps, `100.00%` unique train, shortcut audit `PASS`, `gap=+2.38 pp`). `7/8` ProntoQA-NL v2 systems are complete (V100 batch KV/latencies shown while matched full-A100 BF16 `bs=1` timing and `CODI k=6` finish). ProsQA (`17,886/300/500`) verified strictly disjoint and passes the prompt-only shortcut audit (`max=52.00%`), with matched full-A100 BF16 `bs=1` latencies.
+> **Audit notice (2026-12-25):** Previous ProntoQA-NL rows (from tiled Dec 4 local `data/prontoqa/` files) have been replaced by clean disjoint **ProntoQA-NL v2** splits (`9,000/200/800`, `0` cross-split overlaps, `100.00%` unique train, shortcut audit `PASS`, `gap=+2.38 pp`). `7/8` non-CODI ProntoQA-NL v2 systems are complete (V100 FP16 training/batch timings shown while matched full-A100 BF16 `bs=1` timing runs). Legacy `CODI k=6` (`recipe="legacy"`, `eff_bs=256`, `15 ep`, `V100 FP16`) finished near binary chance (`50.58 ± 1.80%`); faithful `CODI k=6` (`recipe="faithful"`, `eff_bs=128`) is queued. ProsQA (`17,886/300/500`) verified strictly disjoint and passes the prompt-only shortcut audit (`max=52.00%`), with matched full-A100 BF16 `bs=1` latencies (training mixed V100 FP16 / A100 BF16 across baselines).
 
 | Dataset | Method | Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) |
 | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
@@ -224,7 +224,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | ProntoQA v2 | `CoLaR` (`c=5`) | 99.58 ± 0.26% | 17.03 | 99.38% | 96.93% / 83.01% | 83.01% / 8.54% / 92.14% | 7424.4 KB batch (75.7 ms batch; A100 pending) |
 | ProntoQA v2 | `CoLaR + CA` (`12/4`) | 99.08 ± 0.69% | 14.51 | 92.34% | 87.76% / 82.20% | 82.20% / 21.96% / 95.17% | 7344.0 KB batch (74.8 ms batch; A100 pending) |
 | ProntoQA v2 | `No-CoT SFT` | 95.96 ± 1.13% | — | — | — | — | pending A100 |
-| ProntoQA v2 | `CODI` (`k=6`) | *running* | 6.00 | — | — | *pending* | *pending* |
+| ProntoQA v2 | `CODI` (`k=6`, legacy) | 50.58 ± 1.80% (49.88, 49.25, 52.62; faithful queued) | 6.00 | — | — | *pending* | 6943.6 KB batch (A100 pending) |
 | ProsQA | `No-CoT SFT` | **99.87 ± 0.12%** | — | — | — | — | 10719.0 KB (183.3 ms) |
 | ProsQA | `CODI` (`k=6`) | **98.47 ± 1.79%** | 6.00 | — | — / 0.06% | 0.07% / 0.00% / 70.36% | 10920.6 KB (320.7 ms) |
 | ProsQA | `Route A′` (`R=5` local) | 97.00 ± 1.11% | 7.35 | 100.00% | 87.89% / 70.51% | 70.23% / 58.87% / 99.60% | 11103.4 KB (403.2 ms) |
