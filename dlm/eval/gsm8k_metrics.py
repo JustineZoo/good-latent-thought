@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from decimal import Decimal, InvalidOperation
 import math
 import operator
 import re
@@ -11,9 +12,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 _STEP_RE = re.compile(r"(?:<<|«)\s*([^<>«»=]+?)\s*=\s*([^<>«»]+?)\s*(?:>>|»)")
 _TEXT_STEP_RE = re.compile(r"[^.?!\n]+[.?!]?")
 _LOGIC_TAIL_RE = re.compile(r"\b(?:is|are)\s+(not\s+)?(?:(?:a|an|the)\s+)?([^\s.?!]+)", re.I)
-_FINAL_HASH_RE = re.compile(r"####\s*((?:[-+]?\$|\$[-+]?|[-+])?(?:\d[\d,]*(?:\.\d+)?|\.\d+))")
+_FINAL_HASH_RE = re.compile(
+    r"####\s*((?:[-+]?\$|\$[-+]?|[-+])?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)"
+)
 _FINAL_HASH_TEXT_RE = re.compile(r"####\s*([^\n\r]+)")
-_NUM_RE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
+_NUM_RE = re.compile(r"[-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
 
 _BIN_OPS = {
     ast.Add: operator.add,
@@ -76,6 +79,20 @@ def safe_eval_expr(expr: str) -> Optional[float]:
         return None
 
 
+def parse_decimal(text: object) -> Optional[Decimal]:
+    """Parse a numeric string (commas, optional $, scientific notation) into a finite Decimal."""
+    if text is None or isinstance(text, bool):
+        return None
+    cleaned = str(text).strip().replace(",", "").replace("$", "")
+    if not cleaned:
+        return None
+    try:
+        val = Decimal(cleaned)
+        return val if val.is_finite() else None
+    except InvalidOperation:
+        return None
+
+
 def nums_equal(a: Optional[float], b: Optional[float], tol: float = 1e-6) -> bool:
     if a is None or b is None:
         return False
@@ -91,16 +108,21 @@ def extract_steps(text_or_steps: str | Sequence[str]) -> List[Tuple[str, str, Op
     return out
 
 
-def extract_final_answer(text: str) -> Optional[float]:
-    """Extract final numeric answer after '####', falling back to last step/number."""
+def extract_final_answer_text(text: str) -> Optional[str]:
+    """Extract raw numeric answer string after '####', falling back to last step/number."""
     matches = _FINAL_HASH_RE.findall(text)
     if matches:
-        return parse_number(matches[-1])
+        return matches[-1]
     steps = extract_steps(text)
-    if steps and steps[-1][2] is not None:
-        return steps[-1][2]
+    if steps and steps[-1][1]:
+        return steps[-1][1]
     nums = _NUM_RE.findall(text)
-    return parse_number(nums[-1]) if nums else None
+    return nums[-1] if nums else None
+
+
+def extract_final_answer(text: str) -> Optional[float]:
+    """Extract final numeric answer after '####', falling back to last step/number."""
+    return parse_number(extract_final_answer_text(text))
 
 
 @dataclass
