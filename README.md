@@ -105,9 +105,9 @@ python -m dlm.train.train_phase2_colar \
   --epochs 3 --seed 0 \
   --out-dir outputs/colar_c4_s0
 
-# CODI baseline (recipe="faithful", eff_bs=128, n_latents=6 continuous self-distillation)
+# CODI baseline (--recipe faithful, eff_bs=128, n_latents=6 continuous self-distillation)
 python -m dlm.train.train_codi \
-  --dataset gsm8k --n-latents 6 --epochs 3 --seed 0 \
+  --dataset gsm8k --recipe faithful --n-latents 6 --epochs 3 --seed 0 \
   --out-dir outputs/codi_3ep_s0
 
 # Token-MTP baseline (c=5)
@@ -183,40 +183,47 @@ python -m reproduce.train --model s5_ar_r16_k4 --seed 1 \
 
 ## Summary of Verified Results
 
-All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `recipe="faithful"`, `eff_bs=128`, `lr=8e-4`, `kd_weight=20.0`, `n_latents=6`, pending re-run; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed entries report `mean ± std` (`ddof=1`, sample std) across `s0..s2`; `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`). Note: OOD math splits use `SVAMP` test `n=300` (vs. `1,000` in upstream CODI/CoLaR), `GSM-Hard` `n=1,319` (`reasoning-machines/gsm-hard` `train`, fields `input`/`target`, `ov_test=329`, vs. `juyoung-trl/gsm-hard` `instruction`/`response` in upstream `codi/test.py`; `[PENDING: exact-Decimal rescore]`), and `MultiArith` test `n=180` (`178` unique; matches upstream `codi/test.py:114-115`, while CODI Table A2 prints `500`). **Device/dtype disclosures:** training mixes `V100 FP16` (e.g., 10-ep GSM8K `CoLaR c=5`, `CoT SFT`, `No-CoT SFT`, `Token-MTP`, `Route B s1`; ProsQA `Route B`/`Route A′`/`CoLaR c=5`/`No-CoT` `s0`; ProntoQA v2 runs) and `A100 BF16` (e.g., ProsQA `CoT SFT`/`Token-MTP` `s0`); all matched latency/KV benchmarks in the 10-epoch GSM8K and ProsQA tables run on `A100 80GB PCIe BF16` (`bs=1`, `n=200`), whereas 3-epoch GSM8K latencies are mixed-device and ProntoQA v2 currently shows `V100` batch timings. Non-faithful legacy CODI entries, pre-fix `CoT SFT` / proxy metrics, and pre-EOS M1 `bs=1` latency have been removed pending replacement.
+All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `--recipe faithful`, `eff_bs=128`, `lr=8e-4`, `wd=0.1`, `warmup=0.03`, cosine, `max_grad_norm=2.0`, `LoRA dropout=0.1`, `kd_weight=20.0`, `n_latents=6`, `include_last_cot=False`, BOS-prepended, `"The answer is:"` [+4 tok delta vs. official `383,820` kept rows -> `383,809`], frozen resized `<bot>/<eot>`; `ProntoQA v2` `s0` complete, remaining seeds/datasets pending; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed Track M entries report `mean ± std` (`ddof=1`, sample std) across training seeds `s0..s2`; `Track A` multi-seed tables explicitly use `ddof=0` (population std). `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`).
 
-### GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs)
+**External recipe, split & device/dtype disclosures:**
+- **OOD math splits:** `SVAMP` test `n=300` (vs. `1,000` in upstream CODI/CoLaR), `GSM-Hard` `n=1,319` (`reasoning-machines/gsm-hard` `train`, fields `input`/`target`, `ov_test=329`, vs. `juyoung-trl/gsm-hard` `instruction`/`response` in upstream `codi/test.py`; exact `Decimal` rescore complete — on all non-SFT rows strict exact-`Decimal` `Dec%` equals fixed-regex float-tolerance `New%`, while SFT baselines show both `New%` and `Dec%`), and `MultiArith` test `n=180` (`178` unique; matches upstream `codi/test.py:114-115`, while CODI Table A2 prints `500`).
+- **CoLaR parity deltas:** Our 10-epoch `CoLaR c=5` (`33.74%`) differs from published 50-epoch `CoLaR-5` (`26.8 ± 0.17%`) on fresh `Llama-3.2-1B-Instruct` init (vs. pretrained `cot_model.ckpt`), fixed `c=5` (vs. `random.randint(1,5)`), 7-module LoRA `dropout=0.05` (vs. `q_proj,v_proj`, `dropout=0.0`), greedy decoding `max_new=24` (vs. stochastic `temp=1, top_p=0.9, max_new=16`), `10 ep` (vs. `50 ep / 12h` best-val), `V100 FP16` / clamped `log_std` / isolated Chunk-0 `'###'` (`entropy_weight=-1e-6` matches the released checkpoint `hparams.yaml`).
+- **Coconut Llama-1B GSM8K citations:** `45.3%` is CODI's reproduction (via Chen et al., 2025 survey Table 1); CoLaR Table 1 reports `23.1 ± 0.28%`; Zheng et al. (`2612.26220v1`) reports `35.63%`.
+- **Device/dtype disclosures:** training mixes `V100 FP16` (e.g., 10-ep GSM8K `CoLaR c=5`, `CoT SFT`, `No-CoT SFT`, `Token-MTP`, `Route B s1`; ProsQA `Route B`/`Route A′`/`CoLaR c=5`/`No-CoT` `s0`; non-CODI ProntoQA v2 runs) and `A100 BF16` (e.g., ProsQA `CoT SFT`/`Token-MTP` `s0`; ProntoQA v2 faithful `CODI s0`); all matched latency/KV benchmarks in the 10-epoch GSM8K and ProsQA tables run on `A100 80GB PCIe BF16` (`bs=1`, `n=200`), whereas 3-epoch GSM8K latencies are mixed-device and ProntoQA v2 currently shows `V100` batch timings.
+- **Excluded / pending items:** Non-faithful legacy CODI entries, invalidated Dec 4 tiled ProntoQA-NL rows, pre-fix `CoT SFT` / proxy metrics, the retracted ProsQA shortcut-free claim, pre-EOS M1 `bs=1` latency, and post-plan exploratory extensions are excluded from this repository.
 
-| Method | Seeds | Val / Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP (`n=300`) | GSM-Hard (`n=1,319`) `[PENDING: exact-Decimal rescore]` | MultiArith (`n=180`) |
+### Track M — GSM8K-Aug (`whynlp/gsm8k-aug`, Test `n=1,319`, 3 Epochs)
+
+| Method | Seeds | Val / Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP (`n=300`) | GSM-Hard (`n=1,319`, `Dec%`) | MultiArith (`n=180`) |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | **Route B** (`CA 12/4`) | 3 | **42.27% / 35.86 ± 0.46%** | 6.45 | **99.85%** | **88.00% / 43.79%** | **27.95% / 13.62% / 58.51%** | 2624.6 KB (314.3 ms) | **53.89%** | **8.06%** | **92.41%** |
 | `CODI` (`k=6`) | 3 | `[PENDING — faithful CODI re-run]` | — | — | — | — | — | — | — | — |
-| `CoLaR + CA` (`12/4`)$^\dagger$ | 3 | 39.07% / 33.41 ± 1.31% | 6.18 | 85.17% | 69.06% / 36.82% | 11.39% / 0.05% / 23.16% | 2615.4 KB (307.9 ms) | 53.78% | 7.38% | **92.41%** |
-| `Route A′` (`R=5` local) | 1 | 32.40% / 29.04% | 5.69 | 99.66% | 58.34% / 35.49% | 20.83% / 7.13% / 45.53% | 2603.8 KB (308.5 ms) | 47.67% | 6.97% | 87.22% |
+| `CoLaR + CA` (`12/4`)$^\dagger$ | 3 | 39.07% / 33.41 ± 1.31% | 6.18 | 85.17% | 69.06% / 36.82% | 11.39% / 0.05% / 23.16% | 2615.4 KB (307.9 ms) | 53.78% | 7.35% | **92.41%** |
+| `Route A′` (`R=5` local) | 1 | 32.40% / 29.04% | 5.69 | 99.66% | 58.34% / 35.49% | 20.83% / 7.13% / 45.53% | 2603.8 KB (308.5 ms) | 47.67% | 6.90% | 87.22% |
 | `CoLaR` (`c=4`)$^\dagger$ | 3 | 30.80% / 27.65 ± 0.43% | 7.16 | 80.71% | 60.94% / 34.64% | 10.65% / 1.57% / 22.50% | 2648.9 KB (336.5 ms) | 47.44% | 6.22% | 90.93% |
 | `CoLaR` (`c=5`)$^\dagger$ | 3 | 28.67% / 25.57 ± 0.24% | 5.80 | 74.01% | 49.71% / 31.31% | 10.75% / 1.04% / 22.06% | 2602.8 KB (303.7 ms) | 46.00% | 5.53% | 83.15% |
 | `Route A` (`λ=0.10`) | 1 | 24.20% / 24.41% | 5.66 | 99.89% | 56.85% / 32.25% | 12.63% / 3.79% / 27.06% | 2602.2 KB (308.1 ms) | 40.00% | 5.31% | 81.67% |
 
-*(3-epoch `s0` ablations: `Route A` `λ=0.02/0.50` get `23.43%/23.05%`; `M1 chunk_local R=1` Stage 2 gets **47.16%** [`#L=25.07`, `TF=85.48%`, `FR=49.82%`, `ProbAll=19.86%`, `bs=1 KV`: `3200.3 KB`, batch `191.7 ms`, `SVAMP=61.33%`, `GSM-Hard=10.77%`, `MultiArith=95.56%`] vs. `M1 Flow-AR` `8.87%`. $^\dagger$**Probe caveat:** `CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` columns are **pending EOS-supervised 4L probe re-evaluation** because the current aligned probe omits `<eos>` supervision and decodes unmasked tail tokens; do **not** treat current `ProbAll`/`Valid` ratios vs. `Route B` as final.)*
+*(Per-seed Test E2E `s0, s1, s2`: `Route B` `[36.16, 35.33, 36.09]%` [Val `[42.00, 42.60, 42.20]%`; `TF=88.00 ± 0.98%`, `FR=43.79 ± 0.53%`, `StepFull=27.95 ± 0.65%`, `ProbAll=13.62 ± 0.52%`, `Valid=58.51 ± 1.14%`]; `CoLaR+CA` `[33.97, 31.92, 34.34]%`; `CoLaR c=4` `[27.29, 28.13, 27.52]%`; `CoLaR c=5` `[25.40, 25.47, 25.85]%`. 3-epoch `s0` ablations: `Route A` `λ=0.02/0.50` get `23.43%/23.05%` [Val `25.60%/25.40%`]; `M1 chunk_local R=1` Stage 2 gets **47.16%** [Val `53.60%`, `#L=25.07`, `Ceiling=99.95%`, `TF=85.48%`, `FR=49.82%`, `StepFull=34.91%`, `ProbAll=19.86%`, `Valid=80.85%`, `bs=1 KV`: `3200.3 KB`, batch `191.7 ms`, `SVAMP=61.33%`, `GSM-Hard=10.84%`, `MultiArith=95.56%`] vs. `M1 Flow-AR` `8.87%`. `CoLaR` / `CoLaR+CA` ceilings are 4-layer probe lower bounds. $^\dagger$**Probe caveat:** `CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` columns are **pending full EOS-supervised 4L probe sweep** because the unmasked aligned probe omits `<eos>` supervision; a 2-checkpoint `s0` pilot (`4k` steps) lifted ProsQA `CoLaR+CA` `FR ProbAll` `2.60% → 28.40%` (`~2.2×` below `Route B`, down from `~24×`) and GSM8K `CoLaR+CA` `0.08% → 0.61%` (undertrained at `4k` steps, `8k/12k` check pending). Do **not** treat current `ProbAll`/`Valid` ratios vs. `Route B` as final.)*
 
-### GSM8K-Aug (`10 Epochs`; Matched Full-A100 80GB PCIe BF16 `bs=1`, `n=200`)
+### Track M — GSM8K-Aug (`10 Epochs`; Matched Full-A100 80GB PCIe BF16 `bs=1`, `n=200`)
 
-| Method | Seeds | Test E2E | `#L` | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP | GSM-Hard `[PENDING: exact-Decimal rescore]` | MultiArith |
+| Method | Seeds | Test E2E | `#L` | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP (`n=300`) | GSM-Hard (`n=1,319`, `New%` / `Dec%`*) | MultiArith (`n=180`) |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `CoT SFT` | 3 | 56.79 ± 0.95% | — | — | — | 2987.5 KB (695.8 ms) | 63.11% | 14.73% | 98.15% |
-| **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | 2626.7 KB (267.4 ms) | 55.89% | **9.65%** | **97.04%** |
+| `CoT SFT` | 3 | 56.79 ± 0.95% | — | — | — | 2987.5 KB (695.8 ms) | 63.11% | 14.73% (`Dec`: **14.35%***) | 98.15% |
+| **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | 2626.7 KB (267.4 ms) | 55.89% | **9.63%** | **97.04%** |
 | `CODI` (`k=6`) | 3 | `[PENDING — faithful CODI re-run]` | — | — | — | — | — | — | — |
-| `Token-MTP` (`c=5`) | 3 | 40.66 ± 0.80% | 5.68 | — | — | 3226.4 KB (245.1 ms) | **56.56%** | 9.15% | 93.33% |
+| `Token-MTP` (`c=5`) | 3 | 40.66 ± 0.80% | 5.68 | — | — | 3226.4 KB (245.1 ms) | **56.56%** | 9.45% | 93.33% |
 | `CoLaR + CA` (`12/4`)$^\dagger$ | 3 | 39.93 ± 0.31% | 6.32 | 73.48% / 42.06% | 14.02% / 0.15% / 26.89% | 2621.1 KB (256.7 ms) | 54.56% | 8.90% | 94.26% |
 | `CoLaR` (`c=4`)$^\dagger$ | 3 | 35.10 ± 0.72% | 6.77 | 63.93% / 39.03% | 14.04% / 2.20% / 29.88% | 2638.4 KB (271.7 ms) | 53.00% | 8.29% | 94.81% |
-| `CoLaR` (`c=5`)$^\dagger$ | 3 | 33.74 ± 0.50% | 5.75 | 54.37% / 36.31% | 14.23% / 1.44% / 27.92% | 2602.6 KB (256.9 ms) | 51.44% | 7.86% | 86.67% |
-| `No-CoT SFT` | 3 | 28.20 ± 0.42% `[PENDING: fixed-regex rescore]` | — | — | — | 2176.2 KB (102.8 ms) | 43.56% | 6.72% | 57.78% |
+| `CoLaR` (`c=5`)$^\dagger$ | 3 | 33.74 ± 0.50% | 5.75 | 54.37% / 36.31% | 14.23% / 1.44% / 27.92% | 2602.6 KB (256.9 ms) | 51.44% | 7.73% | 86.67% |
+| `No-CoT SFT` | 3 | **28.05 ± 0.27%** | — | — | — | 2176.2 KB (102.8 ms) | 43.56% `[PENDING]` | 6.82% (`Dec`: **6.37%***) | 57.78% `[PENDING]` |
 
-*(SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ms`, `2.38×`]. Paired per-example verify-then-fallback at `valid_frac == 1.00` [`46.60 ± 1.76%` coverage]: `Route B` `71.55 ± 0.98%` accepted / `16.14 ± 0.22%` flagged vs. paired `CoT SFT` `75.49 ± 2.01%` accepted / `40.39 ± 1.28%` flagged → empirical cascade **`54.92 ± 0.73%`** [`663.6 ms`, `1.05×` w/ verify; `639.0 ms`, `1.09×` without check; weighted KV `2819.4 KB`]. `CoT SFT` GSM8K/OOD scores updated after fixing the optional-`$` regex in `gsm8k_metrics.py`. $^\dagger$`CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` are **pending EOS-supervised 4L probe re-evaluation**; do **not** treat current ratios vs. `Route B` as final.)*
+*(Per-seed Test E2E `s0, s1, s2`: `CoT SFT` `[56.86, 55.80, 57.70]%` [Val `61.67 ± 1.89%`, Test Step Exact `53.00 ± 1.00%`, updated after fixing the optional-`$` regex in `gsm8k_metrics.py`]; `Route B` `[41.85, 41.32, 42.84]%` [`StepFull=31.25 ± 0.37%`, `ProbAll=17.16 ± 0.57%`, `Valid=69.96 ± 0.38%`, `bs=1`: `267.4 ± 1.8 ms / 2626.7 ± 2.3 KB`]; `Token-MTP` `[40.79, 39.80, 41.39]%` [`bs=1`: `245.1 ± 3.6 ms / 3226.4 ± 9.3 KB`]; `CoLaR+CA` `[40.26, 39.65, 39.88]%`; `CoLaR c=4` `[34.27, 35.56, 35.48]%`; `CoLaR c=5` `[34.27, 33.66, 33.28]%`; `No-CoT SFT` `[27.98, 27.82, 28.35]%` [Val `26.33 ± 1.33%`, fixed regex; `SVAMP`/`MultiArith` fixed-regex rescores `[PENDING]`]. *`GSM-Hard`:* `New%` (fixed-regex float tolerance) equals strict exact-`Decimal` `Dec%` on all non-SFT rows; only SFT differs (`CoT`: `Dec% 14.25, 14.40, 14.40%`, `parsed=1319`; `No-CoT`: `Dec% 5.84, 6.14, 7.13%`, `parsed=1318, 1317, 1319`). `Token-MTP` (`9.45%`) vs. `Route B` (`9.63%`) is within seed noise. SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`. Optional Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ± 1.5 ms`, `2.38×` vs. `CoT SFT` `695.8 ± 10.7 ms`]. $^\dagger$`CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` remain **pending full EOS-supervised 4L probe sweep** (see 3-epoch footnote for `s0` pilot); do **not** treat current ratios vs. `Route B` as final.)*
 
-### Logic Reasoning: ProntoQA-NL (`n=800`, Clean Disjoint v2) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
+### Track M — Logic Reasoning: ProntoQA-NL (`n=800`, Clean Disjoint v2) & ProsQA (`n=500`, 15 Epochs, 3 Seeds)
 
-> **Audit notice (2026-12-26):** Previous ProntoQA-NL rows (from tiled Dec 4 local `data/prontoqa/` files) have been replaced by clean disjoint **ProntoQA-NL v2** splits (`9,000/200/800`, `0` cross-split overlaps, `100.00%` unique train, shortcut audit `PASS`, `gap=+2.38 pp`). `7/8` non-CODI ProntoQA-NL v2 systems are complete (V100 FP16 training/batch timings shown while matched full-A100 BF16 `bs=1` timing is `[PENDING: A100 BF16 bs=1]`). Faithful `CODI k=6` (`recipe="faithful"`, `eff_bs=128`) runs are pending replacement of non-faithful legacy runs across GSM8K, ProntoQA v2, and ProsQA. **ProsQA** (`17,886/300/500`, official Coconut data) is strictly disjoint (`0` cross-split overlaps, `100.00%` unique train) but **fails** the updated prompt-only shortcut audit: inverted premise-frequency (`min_freq_acc`), object-count (`min`), and out-minus-in degree (`max`) all reach **`66.20%`** on test (**`+16.20 pp`** above 50% chance; `66.67%` valid, `67.82%` train; whole-word latest first-mention `59.00%` test, `58.00%` valid, `57.92%` train). This **retracts** the prior `"shortcut-free"` claim (which checked only max premise frequency = `33.80%`), while noting that a `66.20%` linear cue does not by itself fully explain `No-CoT SFT = 99.87%`. ProsQA latency/KV cells use matched full-A100 BF16 `bs=1` (`n=200`; training mixed V100 FP16 / A100 BF16 across baselines).
+> **Audit notice (2026-12-26):** Previous ProntoQA-NL rows (from tiled Dec 4 local `data/prontoqa/` files) have been replaced by clean disjoint **ProntoQA-NL v2** splits (`9,000/200/800`, `0` cross-split overlaps, `100.00%` unique train, shortcut audit `PASS`, `gap=+2.38 pp`). All 7 non-CODI ProntoQA-NL v2 systems are complete (`V100 FP16` training/batch timings shown while matched full-A100 BF16 `bs=1` timing is `[PENDING: A100 BF16 bs=1]`). Faithful `CODI k=6` (`--recipe faithful`, `eff_bs=128`) has completed `s0` on ProntoQA v2 (`50.75%`, predicting constant `"The answer is: True"`); remaining seeds/datasets are pending. **ProsQA** (`17,886/300/500`, official Coconut data) is strictly disjoint (`0` cross-split overlaps, `100.00%` unique train) but **fails** the updated prompt-only shortcut audit: inverted premise-frequency (`min_freq_acc`), object-count (`min`), and out-minus-in degree (`max`) all reach **`66.20%`** on test (**`+16.20 pp`** above 50% chance; `66.67%` valid, `67.82%` train; whole-word latest first-mention `59.00%` test, `58.00%` valid, `57.92%` train). This **retracts** the prior `"shortcut-free"` claim (which checked only max premise frequency = `33.80%`), while noting that a `66.20%` linear cue does not by itself fully explain `No-CoT SFT = 99.87%`. ProsQA latency/KV cells use matched full-A100 BF16 `bs=1` (`n=200`; training mixed V100 FP16 / A100 BF16 across baselines).
 
 | Dataset | Method | Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) |
 | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
@@ -227,7 +234,7 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | ProntoQA v2 | `CoLaR` (`c=5`)$^\dagger$ | 99.58 ± 0.26% | 17.03 | 99.38% | 96.93% / 83.01% | 83.01% / 8.54% / 92.14% | 7424.4 KB batch (75.7 ms V100 batch; `[PENDING: A100 BF16 bs=1]`) |
 | ProntoQA v2 | `CoLaR + CA` (`12/4`)$^\dagger$ | 99.08 ± 0.69% | 14.51 | 92.34% | 87.76% / 82.20% | 82.20% / 21.96% / 95.17% | 7344.0 KB batch (74.8 ms V100 batch; `[PENDING: A100 BF16 bs=1]`) |
 | ProntoQA v2 | `No-CoT SFT` | 95.96 ± 1.13% | — | — | — | — | `[PENDING: A100 BF16 bs=1]` |
-| ProntoQA v2 | `CODI` (`k=6`) | `[PENDING — faithful CODI re-run]` | — | — | — | — | `[PENDING: A100 BF16 bs=1]` |
+| ProntoQA v2 | `CODI` (`k=6`) | `[PENDING — faithful CODI re-run]` *(provisional `s0`: 50.75%, constant `"True"`)* | 6.00 (`s0`) | — | — | — | 6623.6 KB batch (`s0`; `[PENDING: A100 BF16 bs=1]`) |
 | ProsQA | `No-CoT SFT` | **99.87 ± 0.12%** | — | — | — | — | 10719.0 KB (183.3 ms) |
 | ProsQA | `CODI` (`k=6`) | `[PENDING — faithful CODI re-run]` | — | — | — | — | — |
 | ProsQA | `Route A′` (`R=5` local) | 97.00 ± 1.11% | 7.35 | 100.00% | 87.89% / 70.51% | 70.23% / 58.87% / 99.60% | 11103.4 KB (403.2 ms) |
@@ -237,4 +244,41 @@ All results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,
 | ProsQA | `CoLaR + CA` (`12/4`)$^\dagger$ | 95.60 ± 1.06% | 8.71 | 98.45% | **94.99%** / 69.63% | 69.01% / 2.73% / 92.11% | 11162.4 KB (446.6 ms) |
 | ProsQA | `CoLaR` (`c=5`)$^\dagger$ | 94.27 ± 1.29% | 7.46 | 97.54% | 84.06% / 60.82% | 59.69% / 1.93% / 82.46% | 11104.8 KB (390.3 ms) |
 
-*(SFT Step Exact: `ProntoQA v2` `99.47%`, `ProsQA` `72.63%`; pre-answer KV: `ProsQA` `11670.2 / 10472.6 KB`, `ProntoQA v2` `[PENDING: A100 BF16 bs=1]`. $^\dagger$`CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` are **pending EOS-supervised 4L probe re-evaluation**; do **not** treat current ratios vs. `Route B` as final.)*
+*(Per-seed Test E2E `s0, s1, s2`: ProntoQA v2 — `Route B` `[99.88, 99.88, 99.88]%` [`799/800 = 99.875%` exact, half-up], `CoT SFT` `[99.75, 99.88, 99.75]%` [Val `99.67 ± 0.29%`, Step `99.47%`], `Token-MTP` `[99.88, 99.75, 99.75]%`, `Route A′` `[99.50, 99.88, 99.62]%`, `CoLaR c=5` `[99.38, 99.88, 99.50]%` [exact probe ceiling `99.375%`, half-up `99.38%`], `CoLaR+CA` `[99.12, 98.38, 99.75]%`, `No-CoT SFT` `[95.12, 97.25, 95.50]%` [Val `96.17 ± 0.58%`], `CODI s0` `406/800 = 50.75%` (`A100 BF16`, `s1/s2` pending); ProsQA — `No-CoT SFT` `[100.00, 99.80, 99.80]%`, `Route A′` `[95.80, 98.00, 97.20]%`, `Route B` `[97.00, 95.40, 97.40]%` [`ProbAll`: `62.40, 62.80, 64.00%`], `CoT SFT` `[97.20, 96.40, 96.00]%` [Step `72.63%`], `Token-MTP` `[95.20, 96.00, 97.60]%`, `CoLaR+CA` `[94.80, 96.80, 95.20]%`, `CoLaR c=5` `[92.80, 94.80, 95.20]%`. Pre-answer KV: `ProsQA` `11670.2 / 10472.6 KB`, `ProntoQA v2` `[PENDING: A100 BF16 bs=1]`. $^\dagger$`CoLaR` / `CoLaR+CA` `ProbAll` and `Valid` are **pending EOS-supervised 4L probe re-evaluation**; do **not** treat current ratios vs. `Route B` as final.)*
+
+### Track A — Analysis & Mechanism Controls
+
+**Unified 4-Layer CoLaR Probe (official 50-epoch `colar_best.ckpt`, GSM8K-Aug Test `n=1,301` non-empty-step traces of `1,319`; single probe seed `s0`; ceilings are probe lower bounds):**
+
+| Compression $c$ | Recon Lower Bound | Teacher-Forced Step | Free-Running Step | Ratio (`FR / Recon`) | Drop (`Recon / Gen`) |
+| :-: | :-: | :-: | :-: | :-: | :-: |
+| 1 | 97.17% | 82.66% | 46.83% | 0.482 | 2.83% / 50.34% |
+| 2 | 90.70% | 74.83% | 42.17% | 0.465 | 9.30% / 48.53% |
+| 3 | 86.42% | 65.64% | 37.73% | 0.437 | 13.58% / 48.69% |
+| 5 | 75.53% | 51.68% | 32.80% | 0.434 | 24.47% / 42.73% |
+
+**C3a Mechanism Controls (`BBH R32K8`, `25k` steps, `n=2,048 × 3 eval × 3 train seeds`; `±` is training-seed `ddof=0`):**
+
+| System | Params | Depth 1 | Depth 2 | Depth 4 | Depth 8 |
+| :--- | :-: | :-: | :-: | :-: | :-: |
+| Baseline AR (`MARHead(4,3)`) | 12.63M | 100.00 ± 0.00% | 100.00 ± 0.00% | 99.79 ± 0.17% | 2.10 ± 0.55% |
+| AR + Larger Head (`MARHead(6,5)`) | 20.50M | 99.82 ± 0.12% | 99.97 ± 0.01% | 78.78 ± 4.73% | 2.62 ± 0.41% |
+| AR + 2nd Backbone Pass/Latent (`--two-pass`) | 12.69M | 100.00 ± 0.00% | 100.00 ± 0.00% | 99.71 ± 0.17% | 1.94 ± 0.24% |
+| C3a (`ConceptARRefinement`, `T=1`) | 15.06M | — | — | 98.18 ± 2.56% | 61.22 ± 12.24% |
+| C3a (`ConceptARRefinement`, `T=4`) | 15.06M | — | — | 99.02 ± 1.34% | 80.83 ± 11.14% |
+
+*(Per-seed Depth 8: Baseline AR `[2.25, 1.37, 2.69]%`, Larger Head `[2.08, 2.73, 3.06]%`, Two-Pass `[1.61, 2.18, 2.03]%`, C3a `T=1` `[44.60, 65.32, 73.73]%`, C3a `T=4` `[65.62, 84.90, 91.98]%`.)*
+
+**C1 3-Seed Identical-Token Check (GSM8K-Aug Test `n=1,319`, `3 ep`, `q_proj,v_proj`; `±` is training-seed `ddof=0`):**
+
+| System | $c$ / $c'$ | GSM8K E2E (`s0, s1, s2`) | `#L` | SVAMP (`n=300`) | GSM-Hard (`n=1,319`, `Dec%`) | MultiArith (`n=180`) |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: |
+| `colar` (`--identical-tokens`) | 2 | 27.27 ± 0.66% (`26.84, 28.20, 26.76`) | 12.53 | 44.78% | 6.19% | 91.11% |
+| `colar_c1` | 2 / 2 | 28.61 ± 0.66% (`29.49, 28.43, 27.90`) | 13.23 | 47.78% | 6.95% | 92.96% |
+| `colar` (`--identical-tokens`) | 3 | 19.23 ± 0.31% (`19.48, 18.80, 19.41`) | 9.26 | 35.78% | 4.55% | 79.07% |
+| `colar_c1` | 3 / 3 | 19.61 ± 1.02% (`20.85, 19.64, 18.35`) | 9.42 | 35.89% | 4.52% | 73.52% |
+
+### Measurement Scope & Limitations
+
+- **What these tables measure:** End-to-end answer accuracy, Stage-1 reconstruction ceilings (`>= 0.95` gate), 4-layer probe recoverability bounds (`TF`/`FR`/`StepFull`/`ProbAll`/`Valid`), latent counts `#L`, and `bs=1`/batch KV cache and latency on GSM8K-Aug, OOD math (`SVAMP`, `GSM-Hard`, `MultiArith`), clean ProntoQA-NL v2, ProsQA, and synthetic `BBH R32K8`.
+- **What they do NOT prove:** Parity of 10-epoch `Route B` vs. `CoT SFT` on GSM8K-Aug (`-14.79 pp`); final `CODI` comparisons (remaining faithful runs pending); shortcut-free reasoning on `ProsQA` (`FAIL`, `66.20%` test linear cue, `No-CoT SFT=99.87%`); final `CoLaR`/`CoLaR+CA` `ProbAll`/`Valid` ratios (pending full EOS-supervised 4L probe sweep); final `No-CoT SFT` `SVAMP`/`MultiArith` fixed-regex scores (pending); matched `A100 BF16 bs=1` latency on ProntoQA-NL v2 (pending); or 3-seed significance of `s0` pilots (`M1`, `Route A`, `Route A′`) or LLM transfer of synthetic `C3a` controls.
