@@ -5,7 +5,7 @@ Research codebase studying continuous and discrete latent reasoning codecs, late
 ## Key Ideas
 
 1. **Compute-Aware Chunk-Local Latent Codec (`dlm.models.llm_codec`, `dlm.train.train_llm_codec`)**
-   Separates CoT reasoning steps into arithmetic expressions vs. intermediate results (`--chunk-strategy compute_aware`), encoding each local chunk into continuous latent thoughts with exact whole-trace reconstruction gating (`--gate-threshold 0.95`).
+   Separates CoT reasoning steps into arithmetic expressions vs. intermediate results (`--chunk-strategy compute_aware`), encoding each local chunk into continuous latent thoughts with dev mean per-example step reconstruction gating (`--gate-threshold 0.95`).
 2. **Stage-2 Codec-Target CoLaR Generator (`dlm.models.codec_colar_gen`, `dlm.train.train_colar_codec_gen`)**
    Freezes the validated Stage-1 chunk-local codec and trains a Llama-3.2-1B-Instruct LoRA generator (`q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj`) with continuous latent prediction + answer supervision (`Route B`).
 3. **Mechanistic & Decodability Diagnostics (`dlm.eval`, `scripts/`)**
@@ -107,7 +107,7 @@ python -m dlm.train.train_phase2_colar \
 
 # CODI baseline (--recipe faithful, eff_bs=128, n_latents=6 continuous self-distillation)
 python -m dlm.train.train_codi \
-  --dataset gsm8k --recipe faithful --n-latents 6 --epochs 3 --seed 0 \
+  --dataset gsm8k --recipe faithful --protocol v2 --n-latents 6 --epochs 3 --seed 0 \
   --out-dir outputs/codi_3ep_s0
 
 # Token-MTP baseline (c=5)
@@ -156,12 +156,12 @@ Data are generated procedurally with exact oracles; no dataset download is neede
 
 ### Checkpoints & Claim Evaluation
 
-The companion Hugging Face checkpoint repository (anonymized for review; `<anonymous-org>/<anonymous-checkpoints-repo>`) hosts **16 representative models and 10 codecs (~3.62 GB)** verified against [configs/checkpoints.json](configs/checkpoints.json):
+The external checkpoint address is a placeholder pending release. Verify local weights against [configs/checkpoints.json](configs/checkpoints.json) before evaluation.
 
 ```bash
 # Download and verify checkpoints for a specific claim (or --claim all)
 python -m scripts.checkpoints download --claim compression \
-  --repo-id <anonymous-org>/<anonymous-checkpoints-repo> --root checkpoints
+  --repo-id "$CHECKPOINT_REPO" --root checkpoints
 
 # Evaluate a claim (add --n 2 --depths 2 --T 2 --device cpu for a fast CPU smoke check)
 python -m reproduce.evaluate --claim compression \
@@ -182,7 +182,9 @@ python -m reproduce.train --model s5_ar_r16_k4 --seed 1 \
 
 ## Summary of Verified Results
 
-All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `--recipe faithful`, `eff_bs=128`, `lr=8e-4`, `wd=0.1`, `warmup=0.03`, cosine, `max_grad_norm=2.0`, `LoRA dropout=0.1`, `kd_weight=20.0`, `n_latents=6`, `include_last_cot=False`, BOS-prepended, `"The answer is:"` [+4 tok delta vs. official `383,820` kept rows -> `383,809`], frozen resized `<bot>/<eot>`; `ProntoQA v2` `s0` complete, remaining seeds/datasets pending; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed Track M entries report `mean ± std` (`ddof=1`, sample std) across training seeds `s0..s2`; `Track A` multi-seed tables explicitly use `ddof=0` (population std). `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`).
+Historical results predate stricter answer parsing and logic-specific diagnostics. Fresh CODI v2 training corrects the final accumulation window and changes filtering and decoding. Keep historical v1 outcomes separate. The GSM8K Route B and CoLaR accuracy columns use refreshed evaluations. Timing was measured separately.
+
+All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=32` (`q,k,v,o,gate,up,down`), `batch_size=256`, `lr=1e-4` (`CODI`: `--recipe faithful`, `eff_bs=128`, `lr=8e-4`, `wd=0.1`, `warmup=0.03`, cosine, `max_grad_norm=2.0`, `LoRA dropout=0.1`, `kd_weight=20.0`, `n_latents=6`, `include_last_cot=False`, BOS-prepended, `"The answer is:"` (historical v1 included the answer prefix in length filtering), frozen resized `<bot>/<eot>`; no complete matched CODI comparison; `Route B` Stage-2: `--max-n-latent-forward 64`). Multi-seed Track M entries report `mean ± std` (`ddof=1`, sample std) across training seeds `s0..s2`; `Track A` multi-seed tables explicitly use `ddof=0` (population std). `bs=1 Lat` and `KV` are measured at `bs=1` (`n=200`).
 
 **External recipe, split & device/dtype disclosures:**
 - **OOD math splits:** `SVAMP` test `n=300` (vs. `1,000` in upstream CODI/CoLaR), `GSM-Hard` `n=1,319` (`reasoning-machines/gsm-hard` `train`, fields `input`/`target`, `ov_test=329`, vs. `juyoung-trl/gsm-hard` `instruction`/`response` in upstream `codi/test.py`; exact `Decimal` `Dec%` equals regex `New%` on all non-SFT rows, while SFT shows both), and `MultiArith` test `n=180` (`178` unique; matches upstream `codi/test.py:114-115`, while CODI Table A2 prints `500`).
@@ -195,7 +197,7 @@ All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=
 | Method | Seeds | Val / Test E2E | `#L` | Ceiling | Probe `TF / FR` | `StepFull / ProbAll / Valid` | KV (`bs=1` Lat) | SVAMP (`n=300`) | GSM-Hard (`n=1,319`, `Dec%`) | MultiArith (`n=180`) |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | **Route B** (`CA 12/4`) | 3 | **42.27% / 35.86 ± 0.46%** | 6.45 | **99.85%** | **88.00% / 43.79%** | **27.95% / 13.62% / 58.51%** | 2624.6 KB (314.3 ms) | **53.89%** | **8.06%** | **92.41%** |
-| `CODI` (`k=6`) | 3 | `[PENDING — faithful CODI re-run]` | — | — | — | — | — | — | — | — |
+| `CODI` (`k=6`) | 3 | `[UNVERIFIED — no matched three-seed result]` | — | — | — | — | — | — | — | — |
 | `CoLaR + CA` (`12/4`, `20k` EOS probe) | 3 | 39.07% / 33.41 ± 1.31% | 6.18 | 90.03% | 79.12% / 39.06% | 14.57% / **1.90%** / 32.64% | 2615.4 KB (307.9 ms) | 53.78% | 7.35% | **92.41%** |
 | `Route A′` (`R=5` local) | 1 | 32.40% / 29.04% | 5.69 | 99.66% | 58.34% / 35.49% | 20.83% / 7.13% / 45.53% | 2603.8 KB (308.5 ms) | 47.67% | 6.90% | 87.22% |
 | `CoLaR` (`c=4`, `20k` EOS probe) | 3 | 30.80% / 27.65 ± 0.43% | 7.16 | 92.08% | 65.50% / 36.42% | 13.90% / **3.41%** / 28.93% | 2648.9 KB (336.5 ms) | 47.44% | 6.22% | 90.93% |
@@ -210,12 +212,12 @@ All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | `CoT SFT` | 3 | 56.79 ± 0.95% | — | — | — | 2987.5 KB (695.8 ms) | 63.11% | 14.73% (`Dec`: **14.35%***) | 98.15% |
 | **Route B** (`CA 12/4`) | 3 | **42.00 ± 0.77%** | 6.48 | **89.53% / 46.05%** | **31.25% / 17.16% / 69.96%** | 2626.7 KB (267.4 ms) | 55.89% | **9.63%** | **97.04%** |
-| `CODI` (`k=6`) | 3 | `[PENDING — faithful CODI re-run]` | — | — | — | — | — | — | — |
+| `CODI` (`k=6`) | 3 | `[UNVERIFIED — no matched three-seed result]` | — | — | — | — | — | — | — |
 | `Token-MTP` (`c=5`) | 3 | 40.66 ± 0.80% | 5.68 | — | — | 3226.4 KB (245.1 ms) | **56.56%** | 9.45% | 93.33% |
 | `CoLaR + CA` (`12/4`, `20k` EOS probe) | 3 | 39.93 ± 0.31% | 6.32 | 80.68% / 43.76% | 17.72% / **2.40%** / 39.01% | 2621.1 KB (256.7 ms) | 54.56% | 8.90% | 94.26% |
 | `CoLaR` (`c=4`, `20k` EOS probe) | 3 | 35.10 ± 0.72% | 6.77 | 69.27% / 40.98% | 18.00% / **5.26%** / 38.83% | 2638.4 KB (271.7 ms) | 53.00% | 8.29% | 94.81% |
 | `CoLaR` (`c=5`, `20k` EOS probe) | 3 | 33.74 ± 0.50% | 5.75 | 60.16% / 38.47% | 17.69% / **5.10%** / 37.79% | 2602.6 KB (256.9 ms) | 51.44% | 7.73% | 86.67% |
-| `No-CoT SFT` | 3 | **28.05 ± 0.27%** | — | — | — | 2176.2 KB (102.8 ms) | 43.44% | 6.82% (`Dec`: **6.37%***) | 57.59% |
+| `No-CoT SFT` | 3 | **28.05 ± 0.27%** | — | — | — | 2176.2 KB (102.8 ms) | 43.44% | 6.82% (`Dec`: **6.37%**) | 57.59% |
 
 *(Per-seed Test E2E `s0, s1, s2`: `CoT SFT` `[56.86, 55.80, 57.70]%` [Val `61.67 ± 1.89%`, Test Step Exact `53.00 ± 1.00%`]; `Route B` `[41.85, 41.32, 42.84]%` [`StepFull=31.25 ± 0.37%`, `ProbAll=17.16 ± 0.57%`, `Valid=69.96 ± 0.38%`, `bs=1`: `267.4 ± 1.8 ms / 2626.7 ± 2.3 KB`]; `Token-MTP` `[40.79, 39.80, 41.39]%` [`bs=1`: `245.1 ± 3.6 ms / 3226.4 ± 9.3 KB`]; `CoLaR+CA` `[40.26, 39.65, 39.88]%` [`20k` EOS probe: `Ceil=90.03%`, `StepFull=17.72 ± 0.88%`, `ProbAll=2.40 ± 0.34%`, `2.05, 2.73, 2.43%`, `27, 36, 32/1,319`, `7.15×` below `Route B`, `Valid=39.01 ± 1.01%`]; `CoLaR c=4` `[34.27, 35.56, 35.48]%` [`20k` EOS probe: `Ceil=92.08%`, `StepFull=18.00 ± 0.68%`, `ProbAll=5.26 ± 0.32%`, `5.16, 5.00, 5.61%`, `68, 66, 74/1,319`, `3.26×` below `Route B`, `Valid=38.83 ± 0.33%`]; `CoLaR c=5` `[34.27, 33.66, 33.28]%` [`20k` EOS probe: `Ceil=87.21%`, `StepFull=17.69 ± 0.41%`, `ProbAll=5.10 ± 0.74%`, `4.47, 4.93, 5.91%`, `59, 65, 78/1,319`, `3.36×` below `Route B`, `Valid=37.79 ± 0.03%`]; `No-CoT SFT` `[27.98, 27.82, 28.35]%` [Val `26.33 ± 1.33%`; `V100 FP16` fixed-regex `SVAMP 43.44 ± 1.35%` (`42.00, 43.67, 44.67`), `MultiArith 57.59 ± 2.25%` (`60.00, 57.22, 55.56`)]. *`GSM-Hard`:* `New%` equals exact-`Decimal` `Dec%` on all non-SFT rows; only SFT differs (`CoT`: `Dec% 14.25, 14.40, 14.40%`, `parsed=1319`; `No-CoT`: `Dec% 5.84, 6.14, 7.13%`, `parsed=1318, 1317, 1319`). SFT pre-answer KV: `CoT` `2883.9 KB`, `No-CoT` `2040.5 KB`. Stage-1 decode+check on `Route B` adds `+24.6 ms/ex` [`292.1 ± 1.5 ms`, `2.38×` vs. `CoT SFT` `695.8 ± 10.7 ms`].)*
 
@@ -232,9 +234,9 @@ All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=
 | ProntoQA v2 | `CoLaR` (`c=5`, `8k` EOS probe) | 99.58 ± 0.26% | 17.03 | 97.61% | 96.21% / 81.94% | 81.94% / **36.75%** / 97.26% | 7424.4 KB batch (75.7 ms V100 batch; `[PENDING: A100 BF16 bs=1]`) |
 | ProntoQA v2 | `CoLaR + CA` (`12/4`, `8k` EOS probe) | 99.08 ± 0.69% | 14.51 | 94.94% | 90.17% / 84.91% | 84.91% / **41.04%** / 97.01% | 7344.0 KB batch (74.8 ms V100 batch; `[PENDING: A100 BF16 bs=1]`) |
 | ProntoQA v2 | `No-CoT SFT` | 95.96 ± 1.13% | — | — | — | — | `[PENDING: A100 BF16 bs=1]` |
-| ProntoQA v2 | `CODI` (`k=6`) | `[PENDING — faithful CODI re-run]` *(provisional `s0`: 50.75%, constant `"True"`)* | 6.00 (`s0`) | — | — / 0.00% (`s0`) | 0.00% / 0.00% / 53.15% (`s0`, `4k` EOS-fixed) | 6623.6 KB batch (`s0`; `[PENDING: A100 BF16 bs=1]`) |
+| ProntoQA v2 | `CODI` (`k=6`) | `[UNVERIFIED — no matched three-seed result]` *(provisional `s0`: 50.75%, constant `"True"`)* | 6.00 (`s0`) | — | — / 0.00% (`s0`) | 0.00% / 0.00% / 53.15% (`s0`, `4k` EOS-fixed) | 6623.6 KB batch (`s0`; `[PENDING: A100 BF16 bs=1]`) |
 | ProsQA | `No-CoT SFT` | **99.87 ± 0.12%** | — | — | — | — | 10719.0 KB (183.3 ms) |
-| ProsQA | `CODI` (`k=6`) | `[PENDING — faithful CODI re-run]` | — | — | — | — | — |
+| ProsQA | `CODI` (`k=6`) | `[UNVERIFIED — cohort incomplete after validation collapse]` | — | — | — | — | — |
 | ProsQA | `Route A′` (`R=5` local) | 97.00 ± 1.11% | 7.35 | 100.00% | 87.89% / 70.51% | 70.23% / 58.87% / 99.60% | 11103.4 KB (403.2 ms) |
 | ProsQA | **Route B** (`CA 12/4`) | 96.60 ± 1.06% | 8.09 | **100.00%** | 89.03% / **72.85%** | **72.22% / 63.07% / 99.68%** | 11119.9 KB (414.2 ms) |
 | ProsQA | `CoT SFT` | 96.53 ± 0.61% | — | — | — | — | 11881.0 KB (1023.7 ms) |
@@ -264,6 +266,7 @@ All Track M results below use **Llama-3.2-1B-Instruct** with `LoRA r=128, alpha=
 | AR + 2nd Backbone Pass/Latent (`--two-pass`) | 12.69M | 100.00 ± 0.00% | 100.00 ± 0.00% | 99.71 ± 0.17% | 1.94 ± 0.24% |
 | C3a (`ConceptARRefinement`, `T=1`) | 15.06M | — | — | 98.18 ± 2.56% | 61.22 ± 12.24% |
 | C3a (`ConceptARRefinement`, `T=4`) | 15.06M | — | — | 99.02 ± 1.34% | 80.83 ± 11.14% |
+| C3a (`ConceptARRefinement`, `T=16`) (per-seed outputs, evaluation denominator unverified) | — | — | — | 99.16 ± 1.15% (`97.54, 99.97, 99.97`) | 79.02 ± 10.67% (`64.58, 82.44, 90.04`) |
 
 *(Per-seed Depth 8: Baseline AR `[2.25, 1.37, 2.69]%`, Larger Head `[2.08, 2.73, 3.06]%`, Two-Pass `[1.61, 2.18, 2.03]%`, C3a `T=1` `[44.60, 65.32, 73.73]%`, C3a `T=4` `[65.62, 84.90, 91.98]%`.)*
 
