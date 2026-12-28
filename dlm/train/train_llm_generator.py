@@ -68,7 +68,7 @@ def evaluate_generator(
     examples: List[GSM8KExample],
     device: torch.device,
     batch_size: int = 16,
-    max_q_len: int = 128,
+    max_q_len: int = 512,
     max_cot_len: int = 160,
     amp_dtype=torch.float16,
 ) -> Dict[str, object]:
@@ -143,7 +143,7 @@ def build_argparser():
     p.add_argument("--micro-batch-size", type=int, default=4)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--head-inner-steps", type=int, default=4)
-    p.add_argument("--max-q-len", type=int, default=128)
+    p.add_argument("--max-q-len", type=int, default=512)
     p.add_argument("--max-cot-len", type=int, default=160)
     p.add_argument("--log-every", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)

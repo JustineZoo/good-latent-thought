@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import ast
-from decimal import Decimal, InvalidOperation
 import math
 import operator
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Optional, Sequence, Tuple
 
 _STEP_RE = re.compile(r"(?:<<|«)\s*([^<>«»=]+?)\s*=\s*([^<>«»]+?)\s*(?:>>|»)")
@@ -93,6 +93,28 @@ def parse_decimal(text: object) -> Optional[Decimal]:
         return None
 
 
+def decimals_equal(
+    a: Optional[Decimal],
+    b: Optional[Decimal],
+    abs_tol: Decimal = Decimal("1e-6"),
+    rel_tol_small: Decimal = Decimal("1e-6"),
+) -> bool:
+    """Compare Decimals without float-precision loss on large magnitudes.
+
+    - For |b| >= 1: checks exact ``|a - b| <= abs_tol`` (no ``rel_tol`` scaling on >1e6 numbers).
+    - For b == 0: checks ``a == 0``.
+    - For 0 < |b| < 1: checks ``|a - b| <= rel_tol_small * |b|``.
+    """
+    if a is None or b is None:
+        return False
+    if b == 0:
+        return a == 0
+    diff = abs(a - b)
+    if abs(b) >= 1:
+        return diff <= abs_tol
+    return diff <= rel_tol_small * abs(b)
+
+
 def nums_equal(a: Optional[float], b: Optional[float], tol: float = 1e-6) -> bool:
     if a is None or b is None:
         return False
@@ -152,8 +174,14 @@ def score_prediction(
     answer_only: bool = False,
 ) -> TraceEvalResult:
     """Evaluate one generated trace against gold <<expr=value>> steps and final answer."""
+    gold_ans_dec = parse_decimal(gold_answer)
     gold_ans_val = parse_number(gold_answer)
-    if gold_ans_val is not None:
+    if gold_ans_dec is not None:
+        pred_ans_text = extract_final_answer_text(pred_text)
+        pred_ans_dec = parse_decimal(pred_ans_text)
+        pred_ans_val = parse_number(pred_ans_text)
+        answer_correct = decimals_equal(pred_ans_dec, gold_ans_dec)
+    elif gold_ans_val is not None:
         pred_ans_val = extract_final_answer(pred_text)
         answer_correct = nums_equal(pred_ans_val, gold_ans_val)
     else:

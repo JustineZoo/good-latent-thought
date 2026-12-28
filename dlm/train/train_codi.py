@@ -9,16 +9,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import torch
 from torch.utils.data import DataLoader
 
 from dlm.data.gsm8k_aug import load_gsm8k_aug_splits
-from dlm.data.ood_math import load_ood_math_split, load_optional_gsm_symbolic
+from dlm.data.ood_math import load_ood_math_split
 from dlm.data.prontoqa_nl import assert_disjoint_splits, load_prontoqa_nl_split
 from dlm.data.prosqa import load_prosqa_split
 from dlm.eval.gsm8k_metrics import score_prediction, summarize_results
@@ -31,6 +32,102 @@ from dlm.train.resume_utils import (
 )
 from dlm.train.train_phase2_colar import CoLaRQSADataset, collate_qsa
 from dlm.train.train_phase2_token_mtp import compute_kv_cache_kb
+
+
+def should_stop_for_time_budget(
+    wall_elapsed_sec: float,
+    max_run_minutes: float,
+    max_epoch_sec: float,
+    safety_factor: float = 1.15,
+) -> Tuple[bool, str, float]:
+    """Return `(stop, reason, remaining_sec)` for epoch-boundary slicing with next-epoch projection."""
+    if max_run_minutes <= 0.0:
+        return False, "", float("inf")
+    remaining_sec = float(max_run_minutes) * 60.0 - float(wall_elapsed_sec)
+    if remaining_sec <= 0.0:
+        return True, "budget_reached", remaining_sec
+    if max_epoch_sec > 0.0 and remaining_sec < float(safety_factor) * float(max_epoch_sec):
+        return True, "projected_next_epoch", remaining_sec
+    return False, "", remaining_sec
+
+
+def format_codi_startup_banner(
+    args: argparse.Namespace,
+    resolved_cfg: Mapping[str, Any],
+    total_updates: int,
+    eff_bs: int,
+    amp_dtype: torch.dtype,
+    device: torch.device,
+) -> str:
+    """Format startup banner including Namespace(...), GPU/device name, and resolved dtype."""
+    if device.type == "cuda" and torch.cuda.is_available():
+        dev_label = f"{torch.cuda.get_device_name(device)} ({device})"
+    else:
+        dev_label = str(device)
+    return "\n".join(
+        [
+            "=================================================================",
+            (
+                f" M3 CODI ({args.recipe}): k={args.n_latents} kd={args.kd_weight} "
+                f"incl_last_cot={resolved_cfg['include_last_cot']} bos={resolved_cfg['use_bos']} "
+                f"per_layer_std={resolved_cfg['per_layer_std']} (seed={args.seed})"
+            ),
+            (
+                f" Updates={total_updates} | Micro={args.micro_batch_size} | Eff={eff_bs} "
+                f"| LR={args.lr} | WD={resolved_cfg['weight_decay']} | Clip={resolved_cfg['max_grad_norm']} "
+                f"| LoRADrop={resolved_cfg['lora_dropout']} | GradCkpt={not args.no_grad_ckpt} | dtype={amp_dtype}"
+            ),
+            f" Device: {dev_label}",
+            f" {args}",
+            "=================================================================",
+        ]
+    )
+
+
+def init_best_val_tracking(
+    extra: Mapping[str, Any],
+    epoch_history: Sequence[Mapping[str, Any]],
+) -> Tuple[float, int]:
+    """Initialize `(best_val_acc, best_val_epoch)` backward-compatibly from resume `extra` or `epoch_history`."""
+    if "best_val_acc" in extra and extra["best_val_acc"] is not None:
+        return float(extra["best_val_acc"]), int(extra.get("best_val_epoch", 0) or 0)
+    best_acc = -1.0
+    best_ep = 0
+    for row in epoch_history:
+        acc = float(row.get("val_answer_accuracy", -1.0))
+        if acc > best_acc:
+            best_acc = acc
+            best_ep = int(row.get("epoch", 0) or 0)
+    return best_acc, best_ep
+
+
+def maybe_save_best_val_ckpt(
+    best_path: Path,
+    model: torch.nn.Module,
+    save_names: set[str],
+    resolved_cfg: Mapping[str, Any],
+    update_step: int,
+    epoch: int,
+    val_acc: float,
+    best_val_acc: float,
+    best_val_epoch: int,
+) -> Tuple[float, int, bool]:
+    """Atomically write `best_val.pt` only on strict validation improvement (`val_acc > best_val_acc`)."""
+    val_f = float(val_acc)
+    if not (val_f > best_val_acc):
+        return best_val_acc, best_val_epoch, False
+    best_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items() if k in save_names},
+        "cfg": dict(resolved_cfg),
+        "step": update_step,
+        "epoch": epoch,
+        "val_answer_accuracy": val_f,
+    }
+    tmp = best_path.with_name(f"{best_path.name}.tmp.{os.getpid()}")
+    torch.save(payload, tmp)
+    tmp.replace(best_path)
+    return val_f, int(epoch), True
 
 
 def extract_codi_pred_answer(raw_text: str) -> str:
@@ -380,7 +477,6 @@ def build_argparser():
     p.add_argument("--prontoqa-train", default="data/prontoqa/prontoqa_train.json")
     p.add_argument("--prontoqa-val", default="data/prontoqa/prontoqa_valid.json")
     p.add_argument("--prontoqa-test", default="data/prontoqa/prontoqa_test.json")
-    p.add_argument("--gsm-symbolic-path", default=None, help="Optional local GSM-Symbolic main/test.jsonl path")
     p.add_argument("--no-grad-ckpt", action="store_true", help="Recommended on A100 for fast Student KV cache")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--max-run-minutes", type=float, default=0.0)
@@ -456,6 +552,8 @@ def main(argv=None):
         print(f"[resume] {out_dir}/summary.txt already exists; skipping completed run.")
         return
     wall_t0 = time.time()
+    wall_mono_t0 = time.monotonic()
+    max_epoch_sec = 0.0
 
     build_kw = codi_build_kwargs_from_cfg(resolved_cfg)
     model = build_codi_model(
@@ -507,29 +605,22 @@ def main(argv=None):
     update_step, log_window, run_loss, run_stu, run_tea, run_kd = 0, 0, 0.0, 0.0, 0.0, 0.0
     tokens_seen = 0
     epoch_history = []
+    extra: Dict[str, Any] = {}
     start_epoch = 1
     resume_path = out_dir / "resume_latest.pt"
     if args.resume:
         start_epoch, update_step, tokens_seen, extra = load_epoch_resume(resume_path, model, optimizer, scaler)
         epoch_history = list(extra.get("epoch_history", []))
+    best_val_acc, best_val_epoch = init_best_val_tracking(extra, epoch_history)
     t0 = time.time()
     optimizer.zero_grad(set_to_none=True)
 
-    print("=================================================================")
-    print(
-        f" M3 CODI ({args.recipe}): k={args.n_latents} kd={args.kd_weight} "
-        f"incl_last_cot={resolved_cfg['include_last_cot']} bos={resolved_cfg['use_bos']} "
-        f"per_layer_std={resolved_cfg['per_layer_std']} (seed={args.seed})"
-    )
-    print(
-        f" Updates={total_updates} | Micro={args.micro_batch_size} | Eff={eff_bs} "
-        f"| LR={args.lr} | WD={resolved_cfg['weight_decay']} | Clip={resolved_cfg['max_grad_norm']} "
-        f"| LoRADrop={resolved_cfg['lora_dropout']} | GradCkpt={not args.no_grad_ckpt} | dtype={amp_dtype}"
-    )
-    print("=================================================================")
+    print(format_codi_startup_banner(args, resolved_cfg, total_updates, eff_bs, amp_dtype, device), flush=True)
 
     for epoch in range(start_epoch, args.epochs + 1):
+        epoch_t0 = time.monotonic()
         for micro_idx, batch in enumerate(loader, start=1):
+            # Historical key name `tokens_seen` kept for resume_latest.pt compatibility; counts examples seen.
             tokens_seen += len(batch["question"])
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=(device.type == "cuda")):
                 loss_dict = model(batch["question"], batch["steps"], batch["answer"])
@@ -584,13 +675,51 @@ def main(argv=None):
             f"Ans Acc={val_res['answer_accuracy']*100:.2f}% | #L={val_res['mean_n_latent_forward']:.2f} | KV={val_res['mean_kv_kb']:.1f} KB",
             flush=True,
         )
+        best_val_acc, best_val_epoch, is_best = maybe_save_best_val_ckpt(
+            out_dir / "best_val.pt",
+            model,
+            save_names,
+            resolved_cfg,
+            update_step,
+            epoch,
+            float(val_res["answer_accuracy"]),
+            best_val_acc,
+            best_val_epoch,
+        )
+        if is_best:
+            print(f"  [best_val] Saved best_val.pt (epoch={best_val_epoch}, val_acc={best_val_acc*100:.2f}%)", flush=True)
         if args.resume or args.max_run_minutes > 0:
             save_epoch_resume(
-                resume_path, model, save_names, optimizer, scaler, epoch, update_step, tokens_seen, extra={"epoch_history": epoch_history}
+                resume_path,
+                model,
+                save_names,
+                optimizer,
+                scaler,
+                epoch,
+                update_step,
+                tokens_seen,
+                extra={
+                    "epoch_history": epoch_history,
+                    "best_val_acc": best_val_acc,
+                    "best_val_epoch": best_val_epoch,
+                },
             )
-            if epoch < args.epochs and time_budget_exceeded(wall_t0, args.max_run_minutes):
-                print(f"[resume] Time budget {args.max_run_minutes}m reached after epoch {epoch}; exiting 0 for next slice.", flush=True)
-                return
+            max_epoch_sec = max(max_epoch_sec, time.monotonic() - epoch_t0)
+            if epoch < args.epochs and args.max_run_minutes > 0:
+                stop_for_budget, stop_reason, remaining_sec = should_stop_for_time_budget(
+                    time.monotonic() - wall_mono_t0,
+                    args.max_run_minutes,
+                    max_epoch_sec,
+                )
+                if time_budget_exceeded(wall_t0, args.max_run_minutes) or stop_for_budget:
+                    print(
+                        f"[resume] Time budget stop ({stop_reason or 'budget_reached'}): "
+                        f"max_run_minutes={args.max_run_minutes}m, remaining={remaining_sec/60:.1f}m, "
+                        f"max_epoch={max_epoch_sec/60:.1f}m, threshold={1.15*max_epoch_sec/60:.1f}m "
+                        f"after epoch {epoch}; exiting 0 for next slice.",
+                        flush=True,
+                    )
+                    return
 
     (out_dir / "epoch_history.json").write_text(json.dumps(epoch_history, indent=2))
     torch.save(
@@ -605,6 +734,7 @@ def main(argv=None):
         summary = (
             f"M3 CODI {ds_label} ({args.recipe}, k={args.n_latents}, ep={args.epochs}, s={args.seed})\n"
             f"{ds_label} Test Ans Acc : {logic_res['answer_accuracy']*100:.2f}% (#L={logic_res['mean_n_latent_forward']:.2f}, KV={logic_res['mean_kv_kb']:.1f} KB)\n"
+            f"Checkpoints         : primary=codi_final.pt (fixed-epoch); diagnostic_best=best_val.pt (ep={best_val_epoch}, val={best_val_acc*100:.2f}%)\n"
         )
         print("\n" + summary)
         (out_dir / "summary.txt").write_text(summary)
@@ -621,21 +751,12 @@ def main(argv=None):
         ood_res["prosqa"] = evaluate_codi(model, load_prosqa_split("test", local_path=prosqa_path), batch_size=args.eval_batch_size)
     except Exception as e:
         print(f"Warning: ProsQA evaluation skipped due to {e}")
-    try:
-        ood_res["gsm_symbolic"] = evaluate_codi(
-            model,
-            load_optional_gsm_symbolic(local_path=args.gsm_symbolic_path),
-            batch_size=args.eval_batch_size,
-        )
-    except Exception as e:
-        print(f"Warning: GSM-Symbolic evaluation skipped due to {e}")
     (out_dir / "metrics_ood.json").write_text(json.dumps(ood_res, indent=2))
 
     bs1_eff = benchmark_codi_bs1_latency(model, splits["test"][: args.n_eff_samples])
     (out_dir / "efficiency_bs1.json").write_text(json.dumps(bs1_eff, indent=2))
 
     prosqa_acc = f"{ood_res['prosqa']['answer_accuracy']*100:.2f}%" if "prosqa" in ood_res else "N/A"
-    gsm_sym_acc = f"{ood_res['gsm_symbolic']['answer_accuracy']*100:.2f}%" if "gsm_symbolic" in ood_res else "N/A"
     summary = (
         f"M3 CODI Baseline ({args.recipe}): k={args.n_latents}, kd={args.kd_weight}, ep={args.epochs}, seed={args.seed}\n"
         f"GSM8K Test Ans Acc  : {gsm8k_res['answer_accuracy']*100:.2f}% (#L={gsm8k_res['mean_n_latent_forward']:.2f}, KV={gsm8k_res['mean_kv_tokens']:.1f} tok / {gsm8k_res['mean_kv_kb']:.1f} KB)\n"
@@ -643,8 +764,8 @@ def main(argv=None):
         f"SVAMP Ans Acc       : {ood_res['svamp']['answer_accuracy']*100:.2f}%\n"
         f"GSM-Hard Ans Acc    : {ood_res['gsm_hard']['answer_accuracy']*100:.2f}%\n"
         f"MultiArith Ans Acc  : {ood_res['multiarith']['answer_accuracy']*100:.2f}%\n"
-        f"GSM-Symbolic Ans Acc: {gsm_sym_acc}\n"
         f"ProsQA Ans Acc      : {prosqa_acc}\n"
+        f"Checkpoints         : primary=codi_final.pt (fixed-epoch); diagnostic_best=best_val.pt (ep={best_val_epoch}, val={best_val_acc*100:.2f}%)\n"
     )
     print("\n" + summary)
     (out_dir / "summary.txt").write_text(summary)

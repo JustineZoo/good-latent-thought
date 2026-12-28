@@ -13,7 +13,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from dlm.data.gsm8k_aug import load_gsm8k_aug_splits
-from dlm.data.ood_math import load_ood_math_split, load_optional_gsm_symbolic
+from dlm.data.ood_math import load_ood_math_split
 from dlm.data.prontoqa_nl import assert_disjoint_splits, load_prontoqa_nl_split
 from dlm.data.prosqa import load_prosqa_split
 from dlm.eval.gsm8k_metrics import compute_step_decodability, score_prediction, summarize_decodability, summarize_results
@@ -263,7 +263,6 @@ def build_argparser():
     p.add_argument("--prontoqa-train", default="data/prontoqa/prontoqa_train.json")
     p.add_argument("--prontoqa-val", default="data/prontoqa/prontoqa_valid.json")
     p.add_argument("--prontoqa-test", default="data/prontoqa/prontoqa_test.json")
-    p.add_argument("--gsm-symbolic-path", default=None, help="Optional local GSM-Symbolic main/test.jsonl path")
     p.add_argument("--no-grad-ckpt", action="store_true", help="Disable gradient checkpointing for faster A100 training")
     p.add_argument("--resume", action="store_true", help="Resume from resume_latest.pt if present")
     p.add_argument("--max-run-minutes", type=float, default=0.0, help="Gracefully checkpoint & exit 0 after N minutes")
@@ -461,15 +460,6 @@ def main(argv=None):
             ood_res[ds_name] = evaluate_codec_colar_gen(
                 model, load_ood_math_split(ds_name), batch_size=args.eval_batch_size, max_n_latent_forward=args.max_n_latent_forward
             )
-        try:
-            ood_res["gsm_symbolic"] = evaluate_codec_colar_gen(
-                model,
-                load_optional_gsm_symbolic(local_path=args.gsm_symbolic_path),
-                batch_size=args.eval_batch_size,
-                max_n_latent_forward=args.max_n_latent_forward,
-            )
-        except Exception as e:
-            print(f"Warning: GSM-Symbolic evaluation skipped due to {e}")
         (out_dir / "metrics_ood.json").write_text(json.dumps(ood_res, indent=2))
 
     tf_step = test_res["teacher_forced_trace"]["step_exact_accuracy"] * 100.0
@@ -486,16 +476,10 @@ def main(argv=None):
               else ("chunk_local" if codec.cfg.chunk_local else ("causal_with_q" if causal_q else "causal_trace")))
     )
     ds_label = {"prosqa": "ProsQA", "prontoqa": "ProntoQA"}.get(args.dataset, "GSM8K")
-    gsm_sym_line = (
-        f"GSM-Symbolic E2E Ans: {ood_res['gsm_symbolic']['answer_accuracy']*100:.2f}%\n"
-        if "gsm_symbolic" in ood_res
-        else "GSM-Symbolic E2E Ans: N/A\n"
-    )
     ood_block = (
         f"SVAMP E2E Ans      : {ood_res['svamp']['answer_accuracy']*100:.2f}%\n"
         f"GSM-Hard E2E Ans   : {ood_res['gsm_hard']['answer_accuracy']*100:.2f}%\n"
         f"MultiArith E2E Ans : {ood_res['multiarith']['answer_accuracy']*100:.2f}%\n"
-        f"{gsm_sym_line}"
         if ood_res
         else ""
     )

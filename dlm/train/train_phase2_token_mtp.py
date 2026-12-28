@@ -17,7 +17,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from dlm.data.gsm8k_aug import load_gsm8k_aug_splits
-from dlm.data.ood_math import load_ood_math_split, load_optional_gsm_symbolic
+from dlm.data.ood_math import load_ood_math_split
 from dlm.data.prontoqa_nl import assert_disjoint_splits, load_prontoqa_nl_split
 from dlm.data.prosqa import load_prosqa_split
 from dlm.eval.gsm8k_metrics import score_prediction, summarize_results
@@ -189,7 +189,7 @@ def build_token_mtp_model(
     base_llm.generation_config.pad_token_id = tokenizer.pad_token_id
     base_llm.generation_config.eos_token_id = tokenizer.eos_token_id
 
-    mods = target_modules or ["q_proj", "v_proj"]
+    mods = target_modules or ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
     lora_cfg = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
         r=lora_r,
@@ -241,7 +241,6 @@ def parse_args():
     p.add_argument("--prontoqa-train", default="data/prontoqa/prontoqa_train.json")
     p.add_argument("--prontoqa-val", default="data/prontoqa/prontoqa_valid.json")
     p.add_argument("--prontoqa-test", default="data/prontoqa/prontoqa_test.json")
-    p.add_argument("--gsm-symbolic-path", default=None, help="Optional local GSM-Symbolic main/test.jsonl path")
     p.add_argument("--out-dir", default=None)
     return p.parse_args()
 
@@ -466,19 +465,11 @@ def main():
     gsm8k_res = evaluate_phase2_token_mtp(model, splits["test"], batch_size=args.eval_batch_size)
     (out_dir / "metrics_gsm8k.json").write_text(json.dumps(gsm8k_res, indent=2))
 
-    print("\n--- Running Out-of-Distribution Evaluations (SVAMP, GSM-Hard, MultiArith, GSM-Symbolic, ProsQA) ---")
+    print("\n--- Running Out-of-Distribution Evaluations (SVAMP, GSM-Hard, MultiArith, ProsQA) ---")
     ood_res = {}
     for ds_name in ["svamp", "gsm_hard", "multiarith"]:
         exs = load_ood_math_split(ds_name)
         ood_res[ds_name] = evaluate_phase2_token_mtp(model, exs, batch_size=args.eval_batch_size)
-    try:
-        ood_res["gsm_symbolic"] = evaluate_phase2_token_mtp(
-            model,
-            load_optional_gsm_symbolic(local_path=args.gsm_symbolic_path),
-            batch_size=args.eval_batch_size,
-        )
-    except Exception as e:
-        print(f"Warning: GSM-Symbolic evaluation skipped due to {e}")
     try:
         prosqa_path = "data/prosqa/prosqa_test.json" if Path("data/prosqa/prosqa_test.json").exists() else None
         prosqa_exs = load_prosqa_split("test", local_path=prosqa_path)
@@ -488,18 +479,12 @@ def main():
     (out_dir / "metrics_ood.json").write_text(json.dumps(ood_res, indent=2))
 
     prosqa_acc = f"{ood_res['prosqa']['answer_accuracy']*100:.2f}%" if "prosqa" in ood_res else "N/A"
-    gsm_sym_line = (
-        f"GSM-Symbolic Ans Acc: {ood_res['gsm_symbolic']['answer_accuracy']*100:.2f}% (#L={ood_res['gsm_symbolic']['mean_n_latent_forward']:.2f})\n"
-        if "gsm_symbolic" in ood_res
-        else "GSM-Symbolic Ans Acc: N/A\n"
-    )
     summary = (
         f"Phase 2c System: token_mtp c={args.c} (Seed={args.seed})\n"
         f"GSM8K Test Ans Acc  : {gsm8k_res['answer_accuracy']*100:.2f}% (#L={gsm8k_res['mean_n_latent_forward']:.2f}, KV={gsm8k_res['mean_kv_tokens']:.1f} tok / {gsm8k_res['mean_kv_kb']:.1f} KB)\n"
         f"SVAMP Ans Acc       : {ood_res['svamp']['answer_accuracy']*100:.2f}% (#L={ood_res['svamp']['mean_n_latent_forward']:.2f})\n"
         f"GSM-Hard Ans Acc    : {ood_res['gsm_hard']['answer_accuracy']*100:.2f}% (#L={ood_res['gsm_hard']['mean_n_latent_forward']:.2f})\n"
         f"MultiArith Ans Acc  : {ood_res['multiarith']['answer_accuracy']*100:.2f}% (#L={ood_res['multiarith']['mean_n_latent_forward']:.2f})\n"
-        f"{gsm_sym_line}"
         f"ProsQA Ans Acc      : {prosqa_acc}\n"
     )
     print("\n" + summary)
